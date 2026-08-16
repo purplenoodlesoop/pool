@@ -1,0 +1,25 @@
+# Nix
+result
+result-*
+.direnv/
+
+# Generated protobuf code — materialised by `nix run .#codegen`, never committed
+backend/gen/
+frontend/lib/gen/
+
+# Haskell
+dist-newstyle/
+.ghc.environment.*
+*.hi
+*.o
+
+# Dart / Flutter
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+frontend/web/flutter_service_worker.js
+
+# Editors / OS
+.DS_Store
+*.swp

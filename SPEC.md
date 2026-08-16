@@ -1,0 +1,309 @@
+# pool — specification
+
+Multiplayer 8-ball pool. Haskell backend, Flutter+Flame frontend, gRPC transport,
+SQLite, deployed to its host. This document is the source of truth: if the code
+disagrees with it, the code is wrong.
+
+## 0. Non-negotiables
+
+1. **Everything is built and run through Nix.** No `ghc`, `cabal`, `flutter`,
+   `dart`, `protoc`, or `buf` invoked from a machine's PATH. Every command is a
+   `core-flake` task, exposed as `nix run .#<task>` and present in the dev shell.
+2. **No compromise in the transport layer.** No proxies, no sidecars, no C FFI.
+3. **The server owns all truth.** The client renders and collects input; it
+   computes no physics and adjudicates no rules.
+4. **No slop.** Derive, abstract, reuse. Duplicated structure is a defect.
+5. **There is no v2.** Anything worth having is in scope now.
+
+## 1. Product
+
+A 1v1 8-ball pool game. Top-down 2D presented pseudo-3D. Portrait only.
+Mobile-first PWA, installed to the home screen on iOS and Android, also playable
+in a desktop browser. No accounts, no usernames, no passwords.
+
+## 2. Identity
+
+- A player is a **secret token** (opaque, 256-bit, generated server-side) held in
+  `localStorage`, plus a **public ID**: three words from the EFF long wordlist,
+  English only, e.g. `tulip-badger-anvil`. 7776³ ≈ 4.7×10¹¹.
+- Input is case- and separator-insensitive.
+- The public ID identifies you to others and is safe to share. The secret token
+  authenticates you and is never displayed except through export.
+- **Device transfer** is a QR code encoding the secret. Scanning it on a second
+  device adopts the identity. No other recovery exists: lose the token with no
+  export and the identity is gone.
+- The ID is minted on first launch, server-side, with a uniqueness check.
+- No avatars, no nicknames, no display names. The three words are the whole
+  identity.
+
+## 3. Friends and match creation
+
+- Server-side friend list keyed to the player. Add by entering a public ID.
+- Starting a match requires no acceptance. It appears in the opponent's match
+  list immediately; they may **dismiss** it before their first shot.
+- Unlimited simultaneous matches, including many against the same opponent.
+- No block list. Dismiss is sufficient.
+
+## 4. Match lifecycle
+
+There is no "real-time mode" and no "async mode" — there is one state machine.
+If your opponent is subscribed, they watch your shot resolve as it lands;
+otherwise they see it next time they open the app.
+
+- **No shot clock, no timeouts, no expiry, no forfeits.** A match waits forever.
+- One rack per match. The player who created the match breaks. **Rematch**
+  creates a new match with the break alternated. (There are no pre-assigned
+  colours in 8-ball — groups are decided by play once the table is open.)
+- **Resign** is allowed at any point and counts as a loss.
+- Disconnection is not an event. There is nothing to recover: the client is
+  stateless with respect to the match, and re-subscribing replays current state.
+- Finished matches are retained forever and are replayable.
+
+## 5. Rules — 8-ball
+
+Classic WPA rules, with exactly these resolutions:
+
+- Break: cue ball in hand **behind the head string**. A legal break drives four
+  object balls to a cushion or pockets a ball; otherwise **re-rack** and re-break
+  by the same player.
+- Table is **open** until the first legal pot after the break. Potting on the
+  break does not assign groups.
+- Any foul gives the opponent **ball in hand anywhere** on the table.
+- Fouls: no rail after contact, wrong ball first, no contact, cue ball pocketed,
+  object ball off table, touching a ball with anything.
+- **Call-shot applies only to the 8.** All other pots count as made.
+- Loss conditions: potting the 8 early, potting the 8 in an uncalled pocket,
+  scratching while potting the 8, knocking the 8 off the table.
+- **No push-out. No three-foul rule.**
+- Rack: standard triangle, 8 in the centre, one solid and one stripe in the back
+  corners, remaining positions randomised from a server-generated seed stored on
+  the match so any rack is exactly reproducible.
+
+## 6. Table and physical constants
+
+Regulation 9-foot. These values are normative:
+
+| quantity | value |
+|---|---|
+| playing surface | 2540 × 1270 mm |
+| ball diameter / mass | 57.15 mm / 170 g |
+| corner / side pocket mouth | 114 mm / 127 mm |
+| cushion nose height | 36.3 mm (0.635 × diameter) |
+| head string | 635 mm from head cushion |
+| gravity | 9.8 m/s² |
+| sliding / rolling / spinning friction | 0.2 / 0.01 / 0.044 |
+| ball–ball restitution | 0.95 |
+| ball–cushion restitution / friction | 0.85 / 0.14 |
+
+## 7. Physics
+
+**Server-authoritative and fully analytic.**
+
+- **Event-driven simulation** in the style of Leckie & Greenspan: solve for the
+  time of the next event in closed form, advance exactly to it, resolve it,
+  repeat. No fixed timestep, no numerical integration, no tunnelling, no step-size
+  tuning.
+- **Han (2005)** ball–cushion model, capturing spin-dependent rebound.
+- **Full spin**: draw, follow, side; sliding→rolling transition; spin-induced
+  throw on ball–ball contact; spin decay.
+- **No cue elevation** — hence no masse and no jump shots. The cue is always
+  level, so the top-down view never lies about what the ball will do.
+- The simulator is a **total pure function**: `(TableState, Shot) -> ShotResult`.
+  No `IO` is in scope in the physics or rules modules.
+
+### 7.1 Wire representation of a shot
+
+Between events, every ball's motion is closed-form. The shot result is therefore
+transmitted as **piecewise-analytic motion segments**, not sampled frames:
+
+```
+Segment = { ball, t_start, t_end, state, p0, v0, a, w0, alpha }
+```
+
+- Exact, not sampled. ~20–100 segments per shot, 3–5 KB.
+- The client evaluates a polynomial at the current frame time, so rendering is
+  correct at any refresh rate and scrubbing is free.
+- **Ball orientation** (visible rolling of stripes and numbers) is integrated
+  client-side per frame from the segment's angular velocity. It is cosmetic and
+  can never affect outcomes, which is what permits the approximation.
+
+### 7.2 Event list
+
+The shot result also carries semantic events: `(t, kind, balls, energy)` for
+every cushion contact, ball–ball collision, pot and scratch. These drive
+procedural sound and are the sole basis for the rules verdict — the client never
+re-derives what happened.
+
+## 8. Transport
+
+**gRPC, served natively over both HTTP/2 and gRPC-Web by a single Haskell
+binary. No Envoy, no `grpcwebproxy`, no C core.**
+
+- `grapesy` provides the gRPC server over HTTP/2 for native clients.
+- **We implement gRPC-Web ourselves.** The delta from gRPC is small and fully
+  specified: identical length-prefixed framing, content type
+  `application/grpc-web+proto`, trailers emitted in-band as a final frame flagged
+  `0x80`, plus CORS. It shares the same handlers and the same codecs.
+- **Binary gRPC-Web, never base64 `-text`.** If `package:grpc`'s stock web
+  transport cannot be pointed at a fetch/`ReadableStream` implementation, we
+  write that transport. The 33% base64 tax is not acceptable.
+
+### 8.1 Streaming shape
+
+Browsers cannot do client-streaming or bidi: WebKit shipped streaming uploads
+only in Technology Preview, and only `duplex: "half"`. This is a browser
+constraint, not a Haskell one, and it is not worked around with WebSockets.
+
+The game does not need bidi:
+
+- **Downlink** — one server-stream per player, `Subscribe`, carrying events for
+  *all* their matches over a single connection.
+- **Uplink, commands** — unary. Shot, cue-ball placement, resign, rematch,
+  dismiss. Discrete, reliable, and idempotent via a client-generated UUID.
+- **Uplink, presence** — the opponent watches your cue move while you aim.
+  Throttled unary at 10 Hz, latest-wins, fanned out on the downlink. It is lossy
+  and cosmetic by nature; a reliable ordered stream would deliver stale frames
+  with head-of-line blocking. Pool is turn-based, so at most one client per match
+  emits presence at any moment.
+  Payload: aim angle, draw power, spin offset, and — while ball-in-hand — the
+  cue-ball position. Presence is never persisted and never affects a verdict.
+
+## 9. Protocol
+
+- `.proto` files under `proto/` are the **single source of truth**. Package
+  `pool.v1`.
+- **Three services**: `Identity`, `Lobby`, `Play`.
+- Haskell code generated with `proto-lens` (grapesy's native path); Dart with
+  `protoc_plugin`. Both run inside Nix from the same directory, in parallel.
+- **Generated code is never committed.** `nix run .#codegen` materialises it into
+  the tree for the IDE and analyser.
+- `buf lint`, `buf format` and `buf breaking` run in `nix flake check`.
+- Style: enums carry `_UNSPECIFIED = 0`, `optional` only where absence is
+  meaningful, snake_case fields, `float` on the wire (sub-micron over a 2540 mm
+  table) with `double` internal to the simulator.
+- Segments are `repeated Segment` messages, not columnar packed arrays —
+  legibility wins at 3–5 KB.
+- Errors use **idiomatic gRPC status codes**; ADTs only where no code fits.
+- Stale clients send a build id and are rejected with `FAILED_PRECONDITION` plus
+  a `min_client_version` detail; the PWA force-updates its service worker.
+
+## 10. Backend architecture
+
+- **Handle pattern.** Capabilities are records of functions — `Db`, `Clock`,
+  `Rng`, `Hub` — held in an environment and injected at the edge. No effect
+  system. Physics and rules are pure and total, with no `IO` in scope, and are
+  property-tested directly.
+- **Illegal states are unrepresentable.** Match phases are phantom-typed; taking
+  a shot on a match that isn't yours, or in a phase that forbids it, does not
+  typecheck.
+- **Database: `beam` + `beam-sqlite` + `beam-migrate`.** Schema derived from
+  Haskell types, migrations generated and verified against the live database at
+  startup, queries checked at compile time. No raw SQL anywhere.
+- **Proto↔domain isomorphisms** are derived generically, with Template Haskell
+  where that removes duplication. Proto types never leak into the domain; their
+  optionality must not reach the model.
+
+## 11. Frontend architecture
+
+- Flutter + Flame, web target. `caffeine` for state (events, `Store.accum`,
+  `Store.derive`, `Scope`), `pure` for composition and `TaggedRecord`,
+  `ai_dart_linter` enforced clean.
+- **The client contains no physics and no rules.** It evaluates motion-segment
+  polynomials, integrates cosmetic ball orientation, and renders.
+- **Pseudo-3D**: orthographic top-down; balls as spheres via radial gradient with
+  a specular highlight and a soft contact shadow offset from one fixed light;
+  beveled rails with gradient lighting; pockets with inner shadow; a foreshortened
+  cue with its own shadow. No perspective camera.
+- **Aim assist**: ghost ball, line to first contact, and the resulting object-ball
+  direction. Nothing further — with full spin physics, a complete predicted path
+  would play the game for the user.
+- Controls: drag to aim with fine adjustment, pull-back for power, a cue-ball puck
+  for spin. Portrait only, table oriented vertically, cue drawn from the bottom.
+- **Sound is synthesised procedurally** in Dart from event energy and kind. No
+  audio assets — the build stays hermetic and every collision sounds different.
+
+### 11.1 PWA shell
+
+The app is installed to the home screen on iOS and Android and must behave like
+an app once there, not like a tab.
+
+- Web app manifest: `display: standalone`, `orientation: portrait`, name, theme
+  and background colour, and a full icon set including iOS-sized icons and a
+  maskable icon for Android.
+- iOS requires `apple-mobile-web-app-capable`, a status-bar style, and explicit
+  `apple-touch-icon` links; Flutter's default `index.html` does not emit these and
+  must be replaced.
+- Service worker caches the app shell so launch is instant and offline shows the
+  UI rather than a browser error. **Cache version is the build id**, the same one
+  §9 uses for staleness, so a rejected client and a stale cache are one problem
+  with one fix.
+- There is no offline play — the server owns all truth. Offline is a clearly
+  rendered state, not a degraded game.
+
+## 12. Persistence and statistics
+
+Everything is retained forever.
+
+- Stored: players, friend lists, matches, and the **full shot log** — for each
+  shot, `(angle, power, spin, cue-ball position)` plus the rack seed. Since the
+  simulator is deterministic and pure, this replays every match frame-exact at
+  negligible storage cost. Trajectories are never stored.
+- Statistics per player: matches played, won, lost; **head-to-head record per
+  opponent**; pot percentage; break-and-run count; longest consecutive run in a
+  rack; fouls; average shot power; total cue-ball distance travelled.
+- A browsable history screen with full replay.
+
+## 13. Build
+
+- `core-flake`'s `lib.evalFlake` with the `tasks` module. Every operation is a
+  declared task.
+- Haskell via `haskellPackages.callCabal2nix`, IFD opted in through `nixConfig`,
+  
+- Flutter via `buildFlutterApplication` with `targetFlutterPlatform = "web"` and a
+  committed `pubspec.lock`. **`fvm` is not in the build path** — it fetches an SDK
+  at runtime and cannot work in a sandboxed derivation. It may appear in the dev
+  shell for editor parity only.
+- The repo exposes `nixosModules.default` and is consumed as a flake input by
+  the host's system configuration.
+
+## 14. Testing
+
+`nix flake check` runs all of it.
+
+- **Hedgehog properties on the physics**: determinism under identical inputs,
+  monotonically decreasing energy, no ball ever leaves the table or overlaps
+  another, no tunnelling, time strictly advances.
+- **Differential testing against `pooltool`** (Apache-2.0) in a Nix-built Python
+  environment: identical shots run through both simulators must agree within
+  tolerance. The Haskell implementation is written from the Han and
+  Leckie & Greenspan papers, not ported from their code.
+- Rules engine: exhaustive unit tests over foul and win conditions.
+- `buf` lint/format/breaking; `ai_dart_linter` clean; Dart unit tests.
+- **No Flutter integration or e2e tests** — headless Chrome under Nix costs more
+  than it returns, and that budget goes to physics properties instead.
+
+## 15. Deployment
+
+Laptop is aarch64-darwin, the host is x86_64-linux, so the server is built on the
+host: `nixos-rebuild switch --flake … --target-host "$POOL_HOST" --build-host "$POOL_HOST"`.
+
+**Phase 1 — playable, no Cloudflare credentials required.**
+Backend deployed to its host, exposed on the tailnet through `tsnsrv` at
+`the tailnet node`. Frontend runs locally via `nix run .#dev-web`
+against it. Both machines are already on the tailnet.
+
+**Phase 2 — public.**
+`cloudflared` tunnel → `api.pool.yakov.codes`; Cloudflare Pages →
+`pool.yakov.codes`; cross-origin, so CORS is served by the Haskell binary. The
+NixOS module ships this path **written but disabled behind an option** in phase 1,
+so enabling it is a flag flip, not a rewrite. Secrets follow the existing
+`EnvironmentFile` convention: root-only, outside the repo.
+
+CI is GitHub Actions on x86_64-linux running `nix flake check`, and in phase 2
+deploying the web bundle to Pages.
+
+## 16. Out of scope
+
+AI opponent, practice mode, spectators, chat, ELO or leaderboards, cue elevation,
+tournaments, cosmetics, monetisation, native app store builds, push
+notifications.
