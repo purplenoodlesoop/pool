@@ -1,0 +1,58 @@
+cabal-version:      3.0
+name:               pool-core
+version:            0.1.0.0
+synopsis:           Pure simulation and rules for 8-ball pool
+license:            MIT
+build-type:         Simple
+
+common warnings
+    default-extensions:
+        DerivingStrategies
+        LambdaCase
+        OverloadedStrings
+        StrictData
+    ghc-options:
+        -Wall
+        -Werror
+        -Wcompat
+        -Widentities
+        -Wincomplete-record-updates
+        -Wincomplete-uni-patterns
+        -Wpartial-fields
+        -Wredundant-constraints
+        -Wmissing-export-lists
+
+library
+    import:           warnings
+    hs-source-dirs:   src
+    default-language: GHC2021
+    exposed-modules:
+        Pool.Geometry
+        Pool.Table
+        Pool.Solve
+        Pool.Physics.Types
+        Pool.Physics.Motion
+        Pool.Physics.Collision
+        Pool.Physics.Simulate
+        Pool.Rack
+        Pool.Rules
+    build-depends:
+        base >=4.17 && <5,
+        containers >=0.6 && <0.9,
+
+test-suite pool-core-test
+    import:           warnings
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          Main.hs
+    default-language: GHC2021
+    other-modules:
+        Test.Solve
+        Test.Motion
+        Test.Simulate
+        Test.Rules
+    build-depends:
+        base,
+        containers,
+        pool-core,
+        hedgehog >=1.4 && <1.6,

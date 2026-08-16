@@ -1,0 +1,144 @@
+syntax = "proto3";
+
+package pool.v1;
+
+import "pool/v1/common.proto";
+
+// Friends, match creation and history. Creating a match requires no
+// acceptance: it simply appears in the opponent's list.
+service Lobby {
+  rpc ListFriends(ListFriendsRequest) returns (ListFriendsResponse);
+  rpc AddFriend(AddFriendRequest) returns (AddFriendResponse);
+  rpc RemoveFriend(RemoveFriendRequest) returns (RemoveFriendResponse);
+
+  rpc ListMatches(ListMatchesRequest) returns (ListMatchesResponse);
+  rpc CreateMatch(CreateMatchRequest) returns (CreateMatchResponse);
+  // Withdraws a match before either player has shot. Once a shot has been
+  // taken, Play.Resign is the only exit.
+  rpc DismissMatch(DismissMatchRequest) returns (DismissMatchResponse);
+  rpc Rematch(RematchRequest) returns (RematchResponse);
+
+  rpc GetStats(GetStatsRequest) returns (GetStatsResponse);
+  // The full shot log of a finished or in-progress match, sufficient to
+  // replay it frame-exact.
+  rpc GetReplay(GetReplayRequest) returns (GetReplayResponse);
+}
+
+message Friend {
+  string public_id = 1;
+  // Convenience for the friend list: whether a match with them is waiting on
+  // this player.
+  uint32 matches_awaiting_you = 2;
+}
+
+message ListFriendsRequest {}
+
+message ListFriendsResponse {
+  repeated Friend friends = 1;
+}
+
+message AddFriendRequest {
+  string public_id = 1;
+}
+
+message AddFriendResponse {
+  Friend friend = 1;
+}
+
+message RemoveFriendRequest {
+  string public_id = 1;
+}
+
+message RemoveFriendResponse {}
+
+message ListMatchesRequest {
+  // When false, only unfinished matches are returned.
+  bool include_finished = 1;
+}
+
+message ListMatchesResponse {
+  repeated MatchView matches = 1;
+}
+
+message CreateMatchRequest {
+  string opponent_public_id = 1;
+  // Client-generated UUID. Retrying a create with the same id returns the
+  // match already created rather than making a second one.
+  string idempotency_key = 2;
+}
+
+message CreateMatchResponse {
+  MatchView match = 1;
+}
+
+message DismissMatchRequest {
+  string match_id = 1;
+}
+
+message DismissMatchResponse {}
+
+message RematchRequest {
+  string match_id = 1;
+  string idempotency_key = 2;
+}
+
+message RematchResponse {
+  MatchView match = 1;
+}
+
+message GetStatsRequest {
+  // Empty means the calling player.
+  string public_id = 1;
+}
+
+// Everything is retained forever, so these are lifetime figures.
+message PlayerStats {
+  string public_id = 1;
+  uint32 matches_played = 2;
+  uint32 matches_won = 3;
+  uint32 matches_lost = 4;
+  // Legal pots divided by shots taken.
+  float pot_percentage = 5;
+  uint32 break_and_runs = 6;
+  // Longest run of consecutive legal pots within a single rack.
+  uint32 longest_run = 7;
+  uint32 fouls = 8;
+  float average_power = 9;
+  // Metres travelled by the cue ball across every shot ever taken.
+  float cue_ball_distance = 10;
+}
+
+message HeadToHead {
+  string opponent_public_id = 1;
+  uint32 won = 2;
+  uint32 lost = 3;
+}
+
+message GetStatsResponse {
+  PlayerStats stats = 1;
+  repeated HeadToHead head_to_head = 2;
+}
+
+message GetReplayRequest {
+  string match_id = 1;
+}
+
+// A shot exactly as it was taken. Replaying it through the simulator
+// reproduces the original trajectory bit-for-bit, which is why trajectories
+// are never stored.
+message ReplayShot {
+  uint32 index = 1;
+  string by = 2;
+  Shot shot = 3;
+  // Cue ball position at address, which differs from the resting position
+  // whenever the shooter had ball in hand.
+  Vec2 cue_ball = 4;
+}
+
+message GetReplayResponse {
+  string match_id = 1;
+  uint64 rack_seed = 2;
+  string breaker = 3;
+  repeated ReplayShot shots = 4;
+  MatchView final_state = 5;
+}

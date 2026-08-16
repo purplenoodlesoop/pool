@@ -1,0 +1,109 @@
+syntax = "proto3";
+
+package pool.v1;
+
+import "pool/v1/common.proto";
+
+// Playing a match.
+//
+// Streaming shape, and why: browsers cannot client-stream. WebKit ships
+// streaming uploads only as `duplex: "half"`, which cannot carry bidi. So the
+// downlink is one server-stream per player and the uplink is unary — which is
+// also simply the right shape here. Commands are discrete and must be
+// idempotent; presence is lossy and latest-wins, and a reliable ordered
+// stream would only deliver stale aim frames behind head-of-line blocking.
+service Play {
+  // One stream per player, carrying events for all of their matches.
+  // Re-subscribing replays current state, so a dropped connection needs no
+  // recovery protocol.
+  rpc Subscribe(SubscribeRequest) returns (stream SubscribeResponse);
+
+  rpc TakeShot(TakeShotRequest) returns (TakeShotResponse);
+  rpc PlaceCueBall(PlaceCueBallRequest) returns (PlaceCueBallResponse);
+  rpc Resign(ResignRequest) returns (ResignResponse);
+
+  // Aim telemetry, ~10 Hz while aiming. Never persisted, never affects a
+  // verdict. Pool is turn-based, so at most one client per match sends this
+  // at any moment.
+  rpc SendPresence(SendPresenceRequest) returns (SendPresenceResponse);
+}
+
+message SubscribeRequest {}
+
+// Sent when a player takes a shot: the shot, its resolved trajectory, and the
+// match state afterwards.
+message ShotPlayed {
+  string match_id = 1;
+  string by = 2;
+  Shot shot = 3;
+  Vec2 cue_ball = 4;
+  ShotResult result = 5;
+  MatchView after = 6;
+}
+
+message Presence {
+  string match_id = 1;
+  string by = 2;
+  float angle = 3;
+  float power = 4;
+  Vec2 spin = 5;
+  // Present only while the sender has ball in hand and is positioning.
+  optional Vec2 cue_ball = 6;
+}
+
+// One event on a player's subscription. A single stream carries every match
+// they are in.
+message SubscribeResponse {
+  oneof event {
+    // Sent on subscribe for every live match, and on any state change that
+    // is not a shot.
+    MatchView match_updated = 1;
+    ShotPlayed shot_played = 2;
+    Presence presence = 3;
+    // The subscription is healthy and the initial burst is complete.
+    Ready ready = 4;
+  }
+}
+
+message Ready {}
+
+message TakeShotRequest {
+  string match_id = 1;
+  Shot shot = 2;
+  // Client-generated UUID. A retry after a dropped mobile connection returns
+  // the original result instead of shooting twice.
+  string idempotency_key = 3;
+}
+
+message TakeShotResponse {
+  ShotResult result = 1;
+  MatchView after = 2;
+}
+
+message PlaceCueBallRequest {
+  string match_id = 1;
+  Vec2 pos = 2;
+  string idempotency_key = 3;
+}
+
+message PlaceCueBallResponse {
+  MatchView after = 1;
+}
+
+message ResignRequest {
+  string match_id = 1;
+}
+
+message ResignResponse {
+  MatchView after = 1;
+}
+
+message SendPresenceRequest {
+  string match_id = 1;
+  float angle = 2;
+  float power = 3;
+  Vec2 spin = 4;
+  optional Vec2 cue_ball = 5;
+}
+
+message SendPresenceResponse {}

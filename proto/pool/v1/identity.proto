@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package pool.v1;
+
+// Identity is anonymous and device-bound. A player is a server-minted secret
+// token held in localStorage, plus a public id of three words from the EFF
+// long wordlist. The token authenticates; the public id is safe to share.
+//
+// Every other RPC authenticates with the token in the `x-pool-token` metadata
+// header, and carries the client build id in `x-pool-build`.
+service Identity {
+  // Called once, on first launch, when the device holds no token.
+  rpc Mint(MintRequest) returns (MintResponse);
+  // Resolves the caller's token to their public id. Also the liveness probe
+  // a client uses to discover that its build is too old.
+  rpc Whoami(WhoamiRequest) returns (WhoamiResponse);
+}
+
+message MintRequest {}
+
+message MintResponse {
+  // Opaque, 256-bit, base64url. The only credential; never displayed except
+  // through the device-transfer QR code.
+  string token = 1;
+  // Three words, hyphenated, e.g. "tulip-badger-anvil".
+  string public_id = 2;
+}
+
+message WhoamiRequest {}
+
+message WhoamiResponse {
+  string public_id = 1;
+}

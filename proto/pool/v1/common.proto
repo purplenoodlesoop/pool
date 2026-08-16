@@ -1,0 +1,151 @@
+syntax = "proto3";
+
+package pool.v1;
+
+// All spatial quantities are SI: metres, seconds, radians. float32 over a
+// 2.54 m table resolves to ~0.15 micrometres, far below anything renderable;
+// the simulator itself works in double and narrows only at the wire.
+
+message Vec2 {
+  float x = 1;
+  float y = 2;
+}
+
+message Vec3 {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+}
+
+// Ball 0 is the cue ball; 1-15 are the object balls, 8 being the eight.
+// Balls 1-7 are solids, 9-15 are stripes.
+
+enum BallGroup {
+  BALL_GROUP_UNSPECIFIED = 0;
+  BALL_GROUP_SOLIDS = 1;
+  BALL_GROUP_STRIPES = 2;
+}
+
+// The motion regime a ball is in for the duration of a segment. Each regime
+// has a closed-form solution, which is what lets a shot travel as segments
+// rather than as sampled frames.
+enum MotionState {
+  MOTION_STATE_UNSPECIFIED = 0;
+  MOTION_STATE_STATIONARY = 1;
+  MOTION_STATE_SLIDING = 2;
+  MOTION_STATE_ROLLING = 3;
+  MOTION_STATE_SPINNING = 4;
+  MOTION_STATE_POCKETED = 5;
+}
+
+// One ball's motion over [t_start, t_end), during which acceleration and
+// angular acceleration are constant:
+//
+//   p(t) = p0 + v0*dt + a*dt*dt/2
+//   w(t) = w0 + alpha*dt              (dt = t - t_start)
+//
+// The client evaluates these directly. It performs no physics.
+message Segment {
+  uint32 ball = 1;
+  float t_start = 2;
+  float t_end = 3;
+  MotionState state = 4;
+  Vec2 p0 = 5;
+  Vec2 v0 = 6;
+  Vec2 a = 7;
+  Vec3 w0 = 8;
+  Vec3 alpha = 9;
+}
+
+enum EventKind {
+  EVENT_KIND_UNSPECIFIED = 0;
+  EVENT_KIND_BALL_BALL = 1;
+  EVENT_KIND_BALL_CUSHION = 2;
+  EVENT_KIND_POCKETED = 3;
+  EVENT_KIND_SCRATCH = 4;
+  EVENT_KIND_OFF_TABLE = 5;
+  EVENT_KIND_REST = 6;
+}
+
+// Semantic events, in time order. These drive procedural audio on the client
+// and are the sole basis for the rules verdict — nothing is re-derived from
+// the trajectory.
+message Event {
+  float t = 1;
+  EventKind kind = 2;
+  repeated uint32 balls = 3;
+  // Kinetic energy lost in the collision, in joules. Drives synthesis gain.
+  float energy = 4;
+  // Set only for EVENT_KIND_POCKETED and EVENT_KIND_SCRATCH. Pockets are
+  // numbered 0-5: 0,2 bottom/top left, 1,3 bottom/top right, 4,5 the sides.
+  optional uint32 pocket = 5;
+}
+
+message BallState {
+  uint32 ball = 1;
+  Vec2 pos = 2;
+  bool pocketed = 3;
+}
+
+message TableState {
+  repeated BallState balls = 1;
+}
+
+// A shot as the player specifies it. This, plus the rack seed, is the entire
+// stored record of a shot: everything else is reproducible from it.
+message Shot {
+  // Radians, measured from the +x axis.
+  float angle = 1;
+  // Normalised 0..1, scaled to the maximum cue speed server-side.
+  float power = 2;
+  // Contact point on the cue ball's face, normalised to the ball radius.
+  // (0,0) is centre; y > 0 is follow, y < 0 is draw, x is side spin.
+  // Magnitude is clamped server-side to keep the tip on the ball.
+  Vec2 spin = 3;
+  // Required only when the eight is the legal target; ignored otherwise.
+  optional uint32 called_pocket = 4;
+}
+
+message ShotResult {
+  repeated Segment segments = 1;
+  repeated Event events = 2;
+  float duration = 3;
+}
+
+enum MatchPhase {
+  MATCH_PHASE_UNSPECIFIED = 0;
+  // Cue ball in hand behind the head string; nobody has broken yet.
+  MATCH_PHASE_BREAK = 1;
+  // Broken, but no group assigned yet.
+  MATCH_PHASE_OPEN = 2;
+  // Groups assigned.
+  MATCH_PHASE_ASSIGNED = 3;
+  MATCH_PHASE_FINISHED = 4;
+  MATCH_PHASE_DISMISSED = 5;
+}
+
+// Everything a client needs to render a match. Sent whole on every change:
+// the payload is small and it removes an entire class of desync bug.
+message MatchView {
+  string match_id = 1;
+  // The opponent's public id, as three words.
+  string opponent = 2;
+  MatchPhase phase = 3;
+  // Public id of the player to shoot.
+  string turn = 4;
+  // Unspecified while the table is open.
+  BallGroup my_group = 5;
+  bool ball_in_hand = 6;
+  // Restricts placement to behind the head string. True only for the break.
+  bool behind_head_string = 7;
+  TableState table = 8;
+  // Public id of the winner; empty until finished.
+  string winner = 9;
+  uint64 rack_seed = 10;
+  int64 created_at_ms = 11;
+  int64 updated_at_ms = 12;
+  uint32 shot_count = 13;
+  // False once this player has taken a shot, after which dismissal is a
+  // resignation instead.
+  bool dismissable = 14;
+}
