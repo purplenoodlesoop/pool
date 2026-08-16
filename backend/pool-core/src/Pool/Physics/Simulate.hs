@@ -140,7 +140,7 @@ simulate initial =
           -- a shot does is let the pile settle. The settle takes a millisecond
           -- of shot time so that the corrected positions arrive as real
           -- segments rather than as a jump at the final instant.
-          let relaxed = relaxOverlaps balls
+          let relaxed = settle balls
               moved = or (IM.elems (IM.intersectionWith positionChanged balls relaxed))
               tEnd = if moved then t + settleTime else t
               (segs', open') = reconcile tEnd relaxed open segs
@@ -215,8 +215,42 @@ settleTime = 1e-3
 -- each is at most a few tenths of a millimetre. Everything is stationary, so
 -- this moves positions only — it is the pile settling, which is what real
 -- balls do.
+-- | Tidy the table once everything has stopped.
+--
+-- Three things can be left inconsistent when the last ball drops below the
+-- rest threshold, and all three are corrected here rather than left for the
+-- client and the rules engine to disagree about.
+settle :: Balls -> Balls
+settle = clampToTable . relaxOverlaps . capturePocketed
+
+-- | Pocket anything whose centre has come to rest inside a pocket mouth.
+--
+-- A ball can cross into the mouth on the same step that takes it below the
+-- rest threshold, and a stationary ball generates no further events, so
+-- without this it sits inside the pocket forever while still counting as on
+-- the table.
+capturePocketed :: Balls -> Balls
+capturePocketed = IM.map capture
+  where
+    capture b
+      | ballState b == Pocketed = b
+      | any (inside (ballPos b)) pockets =
+          b {ballState = Pocketed, ballVel = zero2, ballSpin = zero3}
+      | otherwise = b
+    inside p pk =
+      let (cx, cy) = pocketCentre pk
+       in norm2 (sub2 p (V2 cx cy)) < pocketRadius pk
+
+-- | Push apart any balls left overlapping.
+--
+-- Gauss-Seidel, separating every overlapping pair in turn. A rack is packed
+-- close enough that pushing one pair apart compresses its neighbours, so this
+-- needs enough passes for the disturbance to reach the edge of the cluster.
+-- It separates to exactly touching rather than to touching plus a margin:
+-- insisting on a gap inside a fifteen-ball pack is a constraint the geometry
+-- cannot satisfy, and the relaxation would oscillate instead of converging.
 relaxOverlaps :: Balls -> Balls
-relaxOverlaps = go (8 :: Int)
+relaxOverlaps = go (64 :: Int)
   where
     go 0 balls = balls
     go n balls =
@@ -225,18 +259,38 @@ relaxOverlaps = go (8 :: Int)
             then balls'
             else go (n - 1) balls'
 
-    onePass balls =
-      foldl' separateOne balls (distinctPairs (liveIds balls))
+    onePass balls = foldl' separateOne balls (distinctPairs (liveIds balls))
 
     liveIds balls = [i | (i, b) <- IM.toList balls, ballState b /= Pocketed]
 
     separateOne balls (i, j) =
       case (IM.lookup i balls, IM.lookup j balls) of
         (Just a, Just b)
-          | norm2 (sub2 (ballPos b) (ballPos a)) < 2 * ballRadius ->
-              let (a', b') = separatePair a b
-               in IM.insert j b' (IM.insert i a' balls)
+          | ballState a /= Pocketed
+          , ballState b /= Pocketed
+          , gap a b > 0 ->
+              let push = scale2 (gap a b / 2) (contactNormal a b)
+               in IM.insert j (b {ballPos = add2 (ballPos b) push}) $
+                    IM.insert i (a {ballPos = sub2 (ballPos a) push}) balls
         _ -> balls
+
+    gap a b = 2 * ballRadius - norm2 (sub2 (ballPos b) (ballPos a))
+
+-- | Keep resting balls on the playing surface. Relaxation can nudge a ball
+-- lying against a cushion a fraction of a millimetre into it.
+clampToTable :: Balls -> Balls
+clampToTable = IM.map clamp
+  where
+    clamp b
+      | ballState b == Pocketed = b
+      | otherwise =
+          let V2 x y = ballPos b
+           in b
+                { ballPos =
+                    V2
+                      (min (tableWidth - ballRadius) (max ballRadius x))
+                      (min (tableLength - ballRadius) (max ballRadius y))
+                }
 
 -- | Which events reach the player. A contact that dissipated nothing did not
 -- really happen — it is the tail of a resolution already applied — and must

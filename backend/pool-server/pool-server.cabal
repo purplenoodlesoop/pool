@@ -1,0 +1,71 @@
+cabal-version:      3.0
+name:               pool-server
+version:            0.1.0.0
+synopsis:           Multiplayer 8-ball server
+license:            MIT
+build-type:         Simple
+data-files:         data/wordlist.txt
+
+common warnings
+    default-extensions:
+        DerivingStrategies
+        LambdaCase
+        OverloadedStrings
+        StrictData
+        DeriveAnyClass
+        TypeFamilies
+        UndecidableInstances
+        DuplicateRecordFields
+        OverloadedRecordDot
+    ghc-options:
+        -Wall
+        -Werror
+        -Wcompat
+        -Wincomplete-record-updates
+        -Wincomplete-uni-patterns
+        -threaded
+        -rtsopts
+        "-with-rtsopts=-N"
+
+executable pool-server
+    import:           warnings
+    hs-source-dirs:   src, app, gen
+    main-is:          Main.hs
+    default-language: GHC2021
+    autogen-modules:  Paths_pool_server
+    other-modules:
+        Paths_pool_server
+        Pool.Server.Domain
+        Pool.Server.Id
+        Pool.Server.Db
+        Pool.Server.Hub
+        Pool.Server.Env
+        Proto.Pool.V1.Common
+        Proto.Pool.V1.Common_Fields
+        Proto.Pool.V1.Identity
+        Proto.Pool.V1.Identity_Fields
+        Proto.Pool.V1.Lobby
+        Proto.Pool.V1.Lobby_Fields
+        Proto.Pool.V1.Play
+        Proto.Pool.V1.Play_Fields
+    build-depends:
+        base >=4.17 && <5,
+        containers,
+        vector,
+        text,
+        bytestring,
+        time,
+        stm,
+        wai,
+        warp,
+        http-types,
+        case-insensitive,
+        proto-lens,
+        proto-lens-runtime,
+        lens-family,
+        beam-core,
+        beam-sqlite,
+        beam-migrate,
+        sqlite-simple,
+        optparse-applicative,
+        pool-core,

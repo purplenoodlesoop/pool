@@ -1,0 +1,394 @@
+-- | Persistence.
+--
+-- The schema is derived from these Haskell types by @beam-migrate@ and the
+-- queries are checked at compile time by @beam@; there is no hand-written SQL
+-- in this project.
+--
+-- What is stored is the shot log, and that is the source of truth: the
+-- simulator is deterministic, so a rack seed and a list of shots reproduce a
+-- match frame for frame. Resting ball positions are also kept on the match
+-- row, purely so that opening a match does not mean replaying it; if the two
+-- ever disagreed, the shot log is right.
+module Pool.Server.Db
+  ( Db (..)
+  , PoolDb
+  , openDb
+  , withDb
+  ) where
+
+import Control.Concurrent.MVar (MVar, newMVar, withMVar)
+import Control.Monad (when)
+import Data.Int (Int32, Int64)
+import Data.Text (Text)
+import Database.Beam
+import Database.Beam.Migrate (CheckedDatabaseSettings, defaultMigratableDbSettings, unCheckDatabase)
+import Database.Beam.Migrate.Simple (VerificationResult (..), createSchema, verifySchema)
+import Database.Beam.Sqlite (Sqlite, SqliteM, runBeamSqlite)
+import Database.Beam.Sqlite.Migrate (migrationBackend)
+import Database.SQLite.Simple (Connection, execute_, open)
+import Pool.Rules qualified as Rules
+import Pool.Server.Domain
+
+-- * Schema
+
+data PlayerT f = PlayerRow
+  { playerPublicId :: C f Text
+  , playerToken :: C f Text
+  , playerCreated :: C f Int64
+  }
+  deriving stock (Generic)
+  deriving anyclass (Beamable)
+
+instance Table PlayerT where
+  data PrimaryKey PlayerT f = PlayerKey (C f Text)
+    deriving stock (Generic)
+    deriving anyclass (Beamable)
+  primaryKey = PlayerKey . playerPublicId
+
+data FriendT f = FriendRow
+  { friendOwner :: C f Text
+  , friendOther :: C f Text
+  }
+  deriving stock (Generic)
+  deriving anyclass (Beamable)
+
+instance Table FriendT where
+  data PrimaryKey FriendT f = FriendKey (C f Text) (C f Text)
+    deriving stock (Generic)
+    deriving anyclass (Beamable)
+  primaryKey r = FriendKey (friendOwner r) (friendOther r)
+
+data MatchT f = MatchRow
+  { matchRowId :: C f Text
+  , matchBreaker :: C f Text
+  , matchOpponent :: C f Text
+  , matchSeed :: C f Int64
+  , matchPhase :: C f Text
+  , matchGroupSide :: C f Text
+  , matchGroupKind :: C f Text
+  , matchTurn :: C f Text
+  , matchBallInHand :: C f Bool
+  , matchBehindHead :: C f Bool
+  , matchWinner :: C f Text
+  , matchBalls :: C f Text
+  , matchCreated :: C f Int64
+  , matchUpdated :: C f Int64
+  , matchShotCount :: C f Int32
+  , matchDismissed :: C f Bool
+  }
+  deriving stock (Generic)
+  deriving anyclass (Beamable)
+
+instance Table MatchT where
+  data PrimaryKey MatchT f = MatchKey (C f Text)
+    deriving stock (Generic)
+    deriving anyclass (Beamable)
+  primaryKey = MatchKey . matchRowId
+
+data ShotT f = ShotRow
+  { shotMatch :: C f Text
+  , shotIndex :: C f Int32
+  , shotBy :: C f Text
+  , shotAngle :: C f Double
+  , shotPower :: C f Double
+  , shotSpinX :: C f Double
+  , shotSpinY :: C f Double
+  , shotCalled :: C f Int32
+  , shotCueX :: C f Double
+  , shotCueY :: C f Double
+  }
+  deriving stock (Generic)
+  deriving anyclass (Beamable)
+
+instance Table ShotT where
+  data PrimaryKey ShotT f = ShotKey (C f Text) (C f Int32)
+    deriving stock (Generic)
+    deriving anyclass (Beamable)
+  primaryKey r = ShotKey (shotMatch r) (shotIndex r)
+
+-- | Records that a client-generated key has already been honoured, so that a
+-- retry after a dropped mobile connection returns the original outcome rather
+-- than acting twice.
+data IdemT f = IdemRow
+  { idemKey :: C f Text
+  , idemResult :: C f Text
+  }
+  deriving stock (Generic)
+  deriving anyclass (Beamable)
+
+instance Table IdemT where
+  data PrimaryKey IdemT f = IdemKey (C f Text)
+    deriving stock (Generic)
+    deriving anyclass (Beamable)
+  primaryKey = IdemKey . idemKey
+
+data PoolDb f = PoolDb
+  { dbPlayers :: f (TableEntity PlayerT)
+  , dbFriends :: f (TableEntity FriendT)
+  , dbMatches :: f (TableEntity MatchT)
+  , dbShots :: f (TableEntity ShotT)
+  , dbIdems :: f (TableEntity IdemT)
+  }
+  deriving stock (Generic)
+  deriving anyclass (Database Sqlite)
+
+checkedPoolDb :: CheckedDatabaseSettings Sqlite PoolDb
+checkedPoolDb = defaultMigratableDbSettings
+
+poolDb :: DatabaseSettings Sqlite PoolDb
+poolDb = unCheckDatabase checkedPoolDb
+
+-- * The capability
+
+-- | Everything the handlers may do to storage, as a record of functions.
+--
+-- The handlers take this rather than a connection, so the rules and
+-- simulation layers stay free of @IO@ and the whole surface that touches disk
+-- is visible in one place.
+data Db = Db
+  { createPlayer :: PlayerId -> Token -> Millis -> IO ()
+  , playerByToken :: Token -> IO (Maybe PlayerId)
+  , playerExists :: PlayerId -> IO Bool
+  , addFriend :: PlayerId -> PlayerId -> IO ()
+  , removeFriend :: PlayerId -> PlayerId -> IO ()
+  , listFriends :: PlayerId -> IO [PlayerId]
+  , insertMatch :: Match -> IO ()
+  , saveMatch :: Match -> IO ()
+  , loadMatch :: MatchId -> IO (Maybe Match)
+  , matchesFor :: PlayerId -> IO [Match]
+  , appendShot :: MatchId -> StoredShot -> IO ()
+  , shotsFor :: MatchId -> IO [StoredShot]
+  , rememberKey :: Text -> Text -> IO ()
+  , recallKey :: Text -> IO (Maybe Text)
+  }
+
+-- | Open the database, creating the schema if this is a fresh file.
+openDb :: FilePath -> IO (Connection, Db)
+openDb path = do
+  conn <- open path
+  -- Write-ahead logging keeps a reader from blocking the writer, which
+  -- matters because every subscriber holds the connection briefly on each
+  -- published event.
+  execute_ conn "PRAGMA journal_mode=WAL"
+  execute_ conn "PRAGMA foreign_keys=ON"
+  runBeamSqlite conn $ do
+    verified <- verifySchema migrationBackend checkedPoolDb
+    case verified of
+      VerificationSucceeded -> pure ()
+      VerificationFailed _ -> createSchema migrationBackend checkedPoolDb
+  lock <- newMVar conn
+  pure (conn, mkDb lock)
+
+withDb :: FilePath -> (Db -> IO a) -> IO a
+withDb path act = do
+  (_, db) <- openDb path
+  act db
+
+mkDb :: MVar Connection -> Db
+mkDb lock =
+  Db
+    { createPlayer = \(PlayerId pid) (Token tok) (Millis t) ->
+        run $
+          runInsert $
+            insert (dbPlayers poolDb) $
+              insertValues [PlayerRow pid tok t]
+    , playerByToken = \(Token tok) ->
+        fmap (fmap (PlayerId . playerPublicId)) . run . runSelectReturningOne $
+          select $
+            filter_ (\p -> playerToken p ==. val_ tok) $
+              all_ (dbPlayers poolDb)
+    , playerExists = \(PlayerId pid) ->
+        fmap (not . null) . run . runSelectReturningList $
+          select $
+            filter_ (\p -> playerPublicId p ==. val_ pid) $
+              all_ (dbPlayers poolDb)
+    , addFriend = \(PlayerId owner) (PlayerId other) ->
+        run $ do
+          existing <-
+            runSelectReturningList $
+              select $
+                filter_ (\f -> friendOwner f ==. val_ owner &&. friendOther f ==. val_ other) $
+                  all_ (dbFriends poolDb)
+          when (null existing) $
+            runInsert $
+              insert (dbFriends poolDb) $
+                insertValues [FriendRow owner other]
+    , removeFriend = \(PlayerId owner) (PlayerId other) ->
+        run $
+          runDelete $
+            delete (dbFriends poolDb) $
+              \f -> friendOwner f ==. val_ owner &&. friendOther f ==. val_ other
+    , listFriends = \(PlayerId owner) ->
+        fmap (map (PlayerId . friendOther)) . run . runSelectReturningList $
+          select $
+            filter_ (\f -> friendOwner f ==. val_ owner) $
+              all_ (dbFriends poolDb)
+    , insertMatch = \m ->
+        run $ runInsert $ insert (dbMatches poolDb) $ insertValues [toRow m]
+    , saveMatch = \m ->
+        run $ runUpdate $ save (dbMatches poolDb) (toRow m)
+    , loadMatch = \(MatchId mid) ->
+        fmap (>>= fromRow) . run . runSelectReturningOne $
+          select $
+            filter_ (\m -> matchRowId m ==. val_ mid) $
+              all_ (dbMatches poolDb)
+    , matchesFor = \(PlayerId pid) ->
+        fmap (concatMap (maybe [] pure . fromRow)) . run . runSelectReturningList $
+          select $
+            orderBy_ (desc_ . matchUpdated) $
+              filter_ (\m -> matchBreaker m ==. val_ pid ||. matchOpponent m ==. val_ pid) $
+                all_ (dbMatches poolDb)
+    , appendShot = \(MatchId mid) s ->
+        run $
+          runInsert $
+            insert (dbShots poolDb) $
+              insertValues
+                [ ShotRow
+                    { shotMatch = mid
+                    , shotIndex = fromIntegral s.index
+                    , shotBy = unPlayerId s.by
+                    , shotAngle = s.angle
+                    , shotPower = s.power
+                    , shotSpinX = s.spinX
+                    , shotSpinY = s.spinY
+                    , shotCalled = maybe (-1) fromIntegral s.calledPocket
+                    , shotCueX = s.cueBallX
+                    , shotCueY = s.cueBallY
+                    }
+                ]
+    , shotsFor = \(MatchId mid) ->
+        fmap (map fromShotRow) . run . runSelectReturningList $
+          select $
+            orderBy_ (asc_ . shotIndex) $
+              filter_ (\s -> shotMatch s ==. val_ mid) $
+                all_ (dbShots poolDb)
+    , rememberKey = \k v ->
+        run $ do
+          existing <-
+            runSelectReturningList $
+              select $ filter_ (\i -> idemKey i ==. val_ k) $ all_ (dbIdems poolDb)
+          when (null existing) $
+            runInsert $
+              insert (dbIdems poolDb) $
+                insertValues [IdemRow k v]
+    , recallKey = \k ->
+        fmap (fmap idemResult) . run . runSelectReturningOne $
+          select $ filter_ (\i -> idemKey i ==. val_ k) $ all_ (dbIdems poolDb)
+    }
+  where
+    -- SQLite tolerates one writer at a time; serialising here is simpler and
+    -- more predictable than discovering it under load.
+    run :: SqliteM a -> IO a
+    run act = withMVar lock (\conn -> runBeamSqlite conn act)
+
+-- * Row conversions
+
+toRow :: Match -> MatchT Identity
+toRow m =
+  MatchRow
+    { matchRowId = unMatchId m.matchId
+    , matchBreaker = unPlayerId m.breaker
+    , matchOpponent = unPlayerId m.opponent
+    , matchSeed = fromIntegral m.seed
+    , matchPhase = phaseName m.state.msPhase
+    , matchGroupSide = groupSide m.state.msPhase
+    , matchGroupKind = groupKind m.state.msPhase
+    , matchTurn = sideName m.state.msTurn
+    , matchBallInHand = m.state.msBallInHand
+    , matchBehindHead = m.state.msBehindHeadString
+    , matchWinner = winnerName m
+    , matchBalls = encodeBalls m.state.msBalls
+    , matchCreated = unMillis m.createdAt
+    , matchUpdated = unMillis m.updatedAt
+    , matchShotCount = fromIntegral m.shotCount
+    , matchDismissed = m.dismissed
+    }
+
+fromRow :: MatchT Identity -> Maybe Match
+fromRow r = do
+  balls <- decodeBalls (matchBalls r)
+  phase <- readPhase (matchPhase r) (matchGroupSide r) (matchGroupKind r) (matchWinner r) (matchBreaker r)
+  turn <- readSide (matchTurn r)
+  pure
+    Match
+      { matchId = MatchId (matchRowId r)
+      , breaker = PlayerId (matchBreaker r)
+      , opponent = PlayerId (matchOpponent r)
+      , seed = fromIntegral (matchSeed r)
+      , state =
+          Rules.MatchState
+            { Rules.msPhase = phase
+            , Rules.msTurn = turn
+            , Rules.msBalls = balls
+            , Rules.msBallInHand = matchBallInHand r
+            , Rules.msBehindHeadString = matchBehindHead r
+            , Rules.msSeed = fromIntegral (matchSeed r)
+            }
+      , createdAt = Millis (matchCreated r)
+      , updatedAt = Millis (matchUpdated r)
+      , shotCount = fromIntegral (matchShotCount r)
+      , dismissed = matchDismissed r
+      }
+
+fromShotRow :: ShotT Identity -> StoredShot
+fromShotRow r =
+  StoredShot
+    { index = fromIntegral (shotIndex r)
+    , by = PlayerId (shotBy r)
+    , angle = shotAngle r
+    , power = shotPower r
+    , spinX = shotSpinX r
+    , spinY = shotSpinY r
+    , calledPocket = if shotCalled r < 0 then Nothing else Just (fromIntegral (shotCalled r))
+    , cueBallX = shotCueX r
+    , cueBallY = shotCueY r
+    }
+
+phaseName :: Rules.Phase -> Text
+phaseName = \case
+  Rules.AwaitingBreak -> "break"
+  Rules.OpenTable -> "open"
+  Rules.Assigned _ _ -> "assigned"
+  Rules.Finished _ -> "finished"
+
+groupSide :: Rules.Phase -> Text
+groupSide = \case
+  Rules.Assigned p _ -> sideName p
+  _ -> ""
+
+groupKind :: Rules.Phase -> Text
+groupKind = \case
+  Rules.Assigned _ Rules.Solids -> "solids"
+  Rules.Assigned _ Rules.Stripes -> "stripes"
+  _ -> ""
+
+sideName :: Rules.Player -> Text
+sideName = \case
+  Rules.Breaker -> "breaker"
+  Rules.Opponent -> "opponent"
+
+readSide :: Text -> Maybe Rules.Player
+readSide = \case
+  "breaker" -> Just Rules.Breaker
+  "opponent" -> Just Rules.Opponent
+  _ -> Nothing
+
+winnerName :: Match -> Text
+winnerName m = case m.state.msPhase of
+  Rules.Finished p -> unPlayerId (playerOnSide m p)
+  _ -> ""
+
+readPhase :: Text -> Text -> Text -> Text -> Text -> Maybe Rules.Phase
+readPhase phase side kind winner breakerId = case phase of
+  "break" -> Just Rules.AwaitingBreak
+  "open" -> Just Rules.OpenTable
+  "assigned" -> do
+    p <- readSide side
+    g <- case kind of
+      "solids" -> Just Rules.Solids
+      "stripes" -> Just Rules.Stripes
+      _ -> Nothing
+    pure (Rules.Assigned p g)
+  "finished" ->
+    Just (Rules.Finished (if winner == breakerId then Rules.Breaker else Rules.Opponent))
+  _ -> Nothing
