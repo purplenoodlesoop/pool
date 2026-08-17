@@ -1,0 +1,33 @@
+name: pool_app
+description: Multiplayer 8-ball. No accounts — you are three words.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Rendering and the game loop.
+  flame: ^1.38.0
+  # Transport. The web target speaks gRPC-Web; the server implements it
+  # directly, so there is no proxy in between.
+  grpc: ^5.1.0
+  protobuf: ^6.0.0
+  fixnum: ^1.1.1
+  # Browser APIs: local storage, Web Audio, clipboard.
+  web: ^1.1.1
+  meta: ^1.17.0
+  # State and composition.
+  caffeine: ^3.0.0
+  flutter_caffeine: ^3.0.0
+  pure: ^1.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  ai_dart_linter: ^0.1.0
+
+flutter:
+  uses-material-design: true

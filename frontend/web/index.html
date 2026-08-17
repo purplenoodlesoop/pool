@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- viewport-fit=cover so the felt runs under the notch and the home
+       indicator rather than being letterboxed by them. -->
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+
+  <title>pool</title>
+  <meta name="description" content="Multiplayer 8-ball. No accounts — you are three words.">
+
+  <!-- Installability. Flutter's stock index.html emits none of the Apple
+       tags, and without them an installed icon on iOS opens in a browser
+       chrome instead of standalone. -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0d1b14">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="pool">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+
+  <!-- Runtime configuration. Empty api falls back to this page's origin,
+       which is what the public deployment wants; a local dev run points it at
+       the box over the tailnet. Both are rewritten at deploy time. -->
+  <meta name="pool-api" content="">
+  <meta name="pool-build" content="1">
+
+  <base href="$FLUTTER_BASE_HREF">
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #0d1b14;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* Shown until Flutter paints; the same felt colour, so installing and
+       launching does not flash white. */
+    #boot {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #4a6b57;
+      font: 500 14px/1.4 ui-sans-serif, system-ui, -apple-system, sans-serif;
+      letter-spacing: 0.08em;
+      text-transform: lowercase;
+    }
+  </style>
+</head>
+<body>
+  <div id="boot">racking up</div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var boot = document.getElementById('boot');
+      if (boot) boot.remove();
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

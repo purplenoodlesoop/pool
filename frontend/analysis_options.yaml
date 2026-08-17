@@ -1,0 +1,6 @@
+include: package:ai_dart_linter/ai_dart_linter.yaml
+
+analyzer:
+  exclude:
+    # Generated from proto/, never edited, and not ours to lint.
+    - lib/gen/**

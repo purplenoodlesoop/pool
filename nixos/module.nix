@@ -1,13 +1,14 @@
 # NixOS module for the pool server.
 #
-# Consumed by adding this repo as a flake input to nixos-config and passing
-# the package through, matching the convention the other services on the host
+# Consumed by adding this repo as a flake input to nixos-config and passing the
+# package through, matching the convention the other services on the host
 # already follow.
 #
-# Phase 1 exposes the API on the tailnet through tsnsrv and needs no
-# Cloudflare credentials at all. The public path — a cloudflared tunnel to
-# api.pool.yakov.codes — is written here but disabled, so turning it on later
-# is a flag rather than a rewrite.
+# The binary serves gRPC-Web itself, so there is no proxy to configure and
+# nothing else to run. Phase one exposes it on the tailnet through tsnsrv and
+# needs no Cloudflare credentials at all; the public path — a cloudflared
+# tunnel to api.pool.yakov.codes — is written here but disabled, so turning it
+# on later is a flag rather than a rewrite.
 {
   config,
   lib,
@@ -36,16 +37,8 @@ in
       type = types.port;
       default = 8080;
       description = ''
-        Port serving gRPC-Web to browsers. The Haskell binary speaks
-        gRPC-Web natively — there is no proxy in front of it.
-      '';
-    };
-
-    grpcPort = mkOption {
-      type = types.port;
-      default = 50051;
-      description = ''
-        Port serving native gRPC over HTTP/2, for non-browser clients.
+        Port serving gRPC-Web to browsers. The Haskell binary speaks gRPC-Web
+        natively — there is no proxy in front of it.
       '';
     };
 
@@ -58,9 +51,25 @@ in
     allowedOrigins = mkOption {
       type = types.listOf types.str;
       default = [ ];
+      example = [ "https://pool.yakov.codes" ];
       description = ''
         Origins permitted by CORS. The frontend is served from a different
-        origin than the API, so this must list it explicitly.
+        origin than the API, so this must name it explicitly.
+      '';
+    };
+
+    buildId = mkOption {
+      type = types.str;
+      default = "1";
+      description = "This deployment's build identifier.";
+    };
+
+    minClientBuild = mkOption {
+      type = types.str;
+      default = "1";
+      description = ''
+        Oldest client build accepted. Raising this is how a service worker
+        that has outlived a deploy gets told to update itself.
       '';
     };
 
@@ -78,14 +87,14 @@ in
 
     public = {
       enable = mkEnableOption ''
-        the public Cloudflare tunnel. Phase 2: requires a tunnel credential
+        the public Cloudflare tunnel. Phase two: needs a tunnel credential
         file on the host, outside this repo
       '';
 
       hostname = mkOption {
         type = types.str;
         default = "api.pool.yakov.codes";
-        description = "Public hostname routed to this service by the tunnel.";
+        description = "Public hostname the tunnel routes to this service.";
       };
 
       tunnelId = mkOption {
@@ -98,7 +107,7 @@ in
         type = types.path;
         default = "/var/lib/pool/cloudflared.json";
         description = ''
-          Tunnel credentials, root-only and outside the repo, following the
+          Tunnel credentials: root-only and outside the repo, following the
           convention the other services on this host use for secrets.
         '';
       };
@@ -107,7 +116,7 @@ in
 
   config = mkIf cfg.enable {
     systemd.services.pool = {
-      description = "pool — multiplayer 8-ball server";
+      description = "pool — multiplayer 8-ball";
       wantedBy = [ "multi-user.target" ];
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
@@ -118,25 +127,29 @@ in
             (lib.getExe cfg.package)
             "--web-port"
             (toString cfg.port)
-            "--grpc-port"
-            (toString cfg.grpcPort)
             "--database"
             "${cfg.dataDir}/pool.sqlite"
+            "--build-id"
+            cfg.buildId
+            "--min-client-build"
+            cfg.minClientBuild
           ]
-          ++ lib.concatMap (o: [
+          ++ lib.concatMap (origin: [
             "--allow-origin"
-            o
+            origin
           ]) cfg.allowedOrigins
         );
-        DynamicUser = true;
-        StateDirectory = "pool";
         Restart = "on-failure";
         RestartSec = 5;
 
-        # The service holds one SQLite file and two sockets; nothing else.
+        DynamicUser = true;
+        StateDirectory = "pool";
+
+        # The service holds one SQLite file and one socket; nothing else.
         ProtectSystem = "strict";
         ProtectHome = true;
         PrivateTmp = true;
+        PrivateDevices = true;
         NoNewPrivileges = true;
         RestrictAddressFamilies = [
           "AF_INET"
@@ -145,8 +158,8 @@ in
       };
     };
 
-    services.tsnsrv.services.${cfg.tailnet.name} = mkIf cfg.tailnet.enable {
-      toURL = "http://127.0.0.1:${toString cfg.port}";
+    services.tsnsrv.services = mkIf cfg.tailnet.enable {
+      ${cfg.tailnet.name}.toURL = "http://127.0.0.1:${toString cfg.port}";
     };
 
     services.cloudflared = mkIf cfg.public.enable {

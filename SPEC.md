@@ -212,6 +212,15 @@ The game does not need bidi:
   `ai_dart_linter` enforced clean.
 - **The client contains no physics and no rules.** It evaluates motion-segment
   polynomials, integrates cosmetic ball orientation, and renders.
+- **Immutable by default.** Types are `final class`es whose every field is
+  `final`, or records. A state change produces a new value; nothing is updated
+  in place. Advancing playback, rotating a ball, changing an aim — each is a
+  function from a value to a value, which is also what makes them testable
+  without a running game.
+  Mutable state is permitted only where it names a real resource with a
+  lifetime — an audio context, a subscription — or where a framework demands
+  it, as Flame does for a component's transform. No type exists merely to hold
+  a variable that something wanted to change.
 - **Pseudo-3D**: orthographic top-down; balls as spheres via radial gradient with
   a specular highlight and a soft contact shadow offset from one fixed light;
   beveled rails with gradient lighting; pockets with inner shadow; a foreshortened
