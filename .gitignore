@@ -3,9 +3,10 @@ result
 result-*
 .direnv/
 
-# Generated protobuf code — materialised by `nix run .#codegen`, never committed
-backend/gen/
-frontend/lib/gen/
+# Generated protobuf code — materialised by `nix run .#codegen`, never
+# committed. Matched by directory name: the earlier `backend/gen/` only ever
+# matched a top-level directory, so the Haskell bindings were being committed.
+gen/
 
 # Haskell
 dist-newstyle/
