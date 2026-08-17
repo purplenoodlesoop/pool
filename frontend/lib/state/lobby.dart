@@ -19,6 +19,23 @@ final opponentTyped = Store<TextEditingController>.accum((ctx) {
   return controller;
 }, debugLabel: "opponentTyped");
 
+/// The nickname being typed. Seeded from the server's copy the first time it
+/// arrives and left alone after that, so it never overwrites what is being
+/// typed.
+final nicknameTyped = Store<TextEditingController>.accum((ctx) {
+  final controller = TextEditingController();
+  ctx
+    ..on(myNickname, (name) async* {
+      if (controller.text.isEmpty) {
+        controller.text = name;
+      }
+    })
+    ..on(ctx.dispose, (_) async* {
+      controller.dispose();
+    });
+  return controller;
+}, debugLabel: "nicknameTyped");
+
 @freezed
 abstract class Challenge with _$Challenge {
   const factory Challenge({

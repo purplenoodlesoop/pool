@@ -181,6 +181,14 @@ final Store<String?> notice = Store.accum((ctx) {
   return null;
 }, debugLabel: "notice");
 
+/// What to call somebody.
+///
+/// The three words are the identity and are how anybody is found; a nickname
+/// is a label on top of them, and an absent one simply leaves the words to
+/// speak for themselves.
+String nameOf({required String publicId, required String nickname}) =>
+    nickname.isEmpty ? publicId : nickname;
+
 /// A key that makes a retry after a dropped mobile connection return the
 /// original result instead of doing the thing twice.
 String idempotencyKey() => DateTime.now().microsecondsSinceEpoch.toString();

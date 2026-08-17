@@ -148,4 +148,8 @@ message MatchView {
   // False once this player has taken a shot, after which dismissal is a
   // resignation instead.
   bool dismissable = 14;
+  // What to call the opponent, if they have chosen anything. Carried beside
+  // their public id rather than looked up, because this view is what a client
+  // renders and it should need nothing else to do it.
+  string opponent_nickname = 15;
 }

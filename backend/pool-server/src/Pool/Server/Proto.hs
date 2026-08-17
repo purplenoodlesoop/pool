@@ -16,6 +16,7 @@ module Pool.Server.Proto
   , toShotResult
   , toTableState
   , toMatchView
+  , withOpponentName
   , fromShot
   , toShot
   , matchUpdated
@@ -25,6 +26,7 @@ module Pool.Server.Proto
   ) where
 
 import Data.IntMap.Strict qualified as IM
+import Data.Text (Text)
 import Data.ProtoLens (defMessage)
 import Lens.Family2 ((&), (.~), (^.))
 import Pool.Geometry (V2 (..), V3 (..))
@@ -145,6 +147,10 @@ toShot s =
 -- Sent complete on every change rather than as a delta: it is a few hundred
 -- bytes, and it removes an entire class of bug in which two clients disagree
 -- about whose turn it is.
+-- | A match as one player sees it.
+--
+-- The opponent's display name is filled in separately by 'withOpponentName':
+-- a name belongs to a player, not to a match, and this function is pure.
 toMatchView :: Match -> PlayerId -> P.MatchView
 toMatchView m viewer =
   defMessage
@@ -231,3 +237,8 @@ presence mid by req =
 
 ready :: PP.SubscribeResponse
 ready = defMessage & PF.ready .~ defMessage
+
+-- | Put a display name on a view. Empty leaves the three words to speak for
+-- themselves, which is what the client falls back to.
+withOpponentName :: Text -> P.MatchView -> P.MatchView
+withOpponentName nick v = v & F.opponentNickname .~ nick

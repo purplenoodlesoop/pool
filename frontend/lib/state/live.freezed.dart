@@ -19,7 +19,8 @@ mixin _$Live {
 /// cannot be sent.
  bool get online;/// Every match, most recently touched first. Match views arrive complete
 /// rather than as deltas, so applying one is a replacement.
- List<pb.MatchView> get matches; List<lobby.Friend> get friends;
+ List<pb.MatchView> get matches; List<lobby.Friend> get friends;/// What this player has chosen to be called, empty if nothing.
+ String get nickname;
 /// Create a copy of Live
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,16 +31,16 @@ $LiveCopyWith<Live> get copyWith => _$LiveCopyWithImpl<Live>(this as Live, _$ide
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Live&&(identical(other.online, online) || other.online == online)&&const DeepCollectionEquality().equals(other.matches, matches)&&const DeepCollectionEquality().equals(other.friends, friends));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Live&&(identical(other.online, online) || other.online == online)&&const DeepCollectionEquality().equals(other.matches, matches)&&const DeepCollectionEquality().equals(other.friends, friends)&&(identical(other.nickname, nickname) || other.nickname == nickname));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,online,const DeepCollectionEquality().hash(matches),const DeepCollectionEquality().hash(friends));
+int get hashCode => Object.hash(runtimeType,online,const DeepCollectionEquality().hash(matches),const DeepCollectionEquality().hash(friends),nickname);
 
 @override
 String toString() {
-  return 'Live(online: $online, matches: $matches, friends: $friends)';
+  return 'Live(online: $online, matches: $matches, friends: $friends, nickname: $nickname)';
 }
 
 
@@ -50,7 +51,7 @@ abstract mixin class $LiveCopyWith<$Res>  {
   factory $LiveCopyWith(Live value, $Res Function(Live) _then) = _$LiveCopyWithImpl;
 @useResult
 $Res call({
- bool online, List<pb.MatchView> matches, List<lobby.Friend> friends
+ bool online, List<pb.MatchView> matches, List<lobby.Friend> friends, String nickname
 });
 
 
@@ -67,12 +68,13 @@ class _$LiveCopyWithImpl<$Res>
 
 /// Create a copy of Live
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? online = null,Object? matches = null,Object? friends = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? online = null,Object? matches = null,Object? friends = null,Object? nickname = null,}) {
   return _then(_self.copyWith(
 online: null == online ? _self.online : online // ignore: cast_nullable_to_non_nullable
 as bool,matches: null == matches ? _self.matches : matches // ignore: cast_nullable_to_non_nullable
 as List<pb.MatchView>,friends: null == friends ? _self.friends : friends // ignore: cast_nullable_to_non_nullable
-as List<lobby.Friend>,
+as List<lobby.Friend>,nickname: null == nickname ? _self.nickname : nickname // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 
@@ -157,10 +159,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool online,  List<pb.MatchView> matches,  List<lobby.Friend> friends)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool online,  List<pb.MatchView> matches,  List<lobby.Friend> friends,  String nickname)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Live() when $default != null:
-return $default(_that.online,_that.matches,_that.friends);case _:
+return $default(_that.online,_that.matches,_that.friends,_that.nickname);case _:
   return orElse();
 
 }
@@ -178,10 +180,10 @@ return $default(_that.online,_that.matches,_that.friends);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool online,  List<pb.MatchView> matches,  List<lobby.Friend> friends)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool online,  List<pb.MatchView> matches,  List<lobby.Friend> friends,  String nickname)  $default,) {final _that = this;
 switch (_that) {
 case _Live():
-return $default(_that.online,_that.matches,_that.friends);case _:
+return $default(_that.online,_that.matches,_that.friends,_that.nickname);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -198,10 +200,10 @@ return $default(_that.online,_that.matches,_that.friends);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool online,  List<pb.MatchView> matches,  List<lobby.Friend> friends)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool online,  List<pb.MatchView> matches,  List<lobby.Friend> friends,  String nickname)?  $default,) {final _that = this;
 switch (_that) {
 case _Live() when $default != null:
-return $default(_that.online,_that.matches,_that.friends);case _:
+return $default(_that.online,_that.matches,_that.friends,_that.nickname);case _:
   return null;
 
 }
@@ -213,7 +215,7 @@ return $default(_that.online,_that.matches,_that.friends);case _:
 
 
 class _Live extends Live {
-  const _Live({required this.online, required final  List<pb.MatchView> matches, required final  List<lobby.Friend> friends}): _matches = matches,_friends = friends,super._();
+  const _Live({required this.online, required final  List<pb.MatchView> matches, required final  List<lobby.Friend> friends, required this.nickname}): _matches = matches,_friends = friends,super._();
   
 
 /// Whether the subscription is established. Drives the connection dot and
@@ -238,6 +240,8 @@ class _Live extends Live {
   return EqualUnmodifiableListView(_friends);
 }
 
+/// What this player has chosen to be called, empty if nothing.
+@override final  String nickname;
 
 /// Create a copy of Live
 /// with the given fields replaced by the non-null parameter values.
@@ -249,16 +253,16 @@ _$LiveCopyWith<_Live> get copyWith => __$LiveCopyWithImpl<_Live>(this, _$identit
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Live&&(identical(other.online, online) || other.online == online)&&const DeepCollectionEquality().equals(other._matches, _matches)&&const DeepCollectionEquality().equals(other._friends, _friends));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Live&&(identical(other.online, online) || other.online == online)&&const DeepCollectionEquality().equals(other._matches, _matches)&&const DeepCollectionEquality().equals(other._friends, _friends)&&(identical(other.nickname, nickname) || other.nickname == nickname));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,online,const DeepCollectionEquality().hash(_matches),const DeepCollectionEquality().hash(_friends));
+int get hashCode => Object.hash(runtimeType,online,const DeepCollectionEquality().hash(_matches),const DeepCollectionEquality().hash(_friends),nickname);
 
 @override
 String toString() {
-  return 'Live(online: $online, matches: $matches, friends: $friends)';
+  return 'Live(online: $online, matches: $matches, friends: $friends, nickname: $nickname)';
 }
 
 
@@ -269,7 +273,7 @@ abstract mixin class _$LiveCopyWith<$Res> implements $LiveCopyWith<$Res> {
   factory _$LiveCopyWith(_Live value, $Res Function(_Live) _then) = __$LiveCopyWithImpl;
 @override @useResult
 $Res call({
- bool online, List<pb.MatchView> matches, List<lobby.Friend> friends
+ bool online, List<pb.MatchView> matches, List<lobby.Friend> friends, String nickname
 });
 
 
@@ -286,12 +290,13 @@ class __$LiveCopyWithImpl<$Res>
 
 /// Create a copy of Live
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? online = null,Object? matches = null,Object? friends = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? online = null,Object? matches = null,Object? friends = null,Object? nickname = null,}) {
   return _then(_Live(
 online: null == online ? _self.online : online // ignore: cast_nullable_to_non_nullable
 as bool,matches: null == matches ? _self._matches : matches // ignore: cast_nullable_to_non_nullable
 as List<pb.MatchView>,friends: null == friends ? _self._friends : friends // ignore: cast_nullable_to_non_nullable
-as List<lobby.Friend>,
+as List<lobby.Friend>,nickname: null == nickname ? _self.nickname : nickname // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 

@@ -43,6 +43,15 @@ final class PoolApi {
   Future<identity.WhoamiResponse> whoami(String token) =>
       _identity.whoami(identity.WhoamiRequest(), options: _options(token));
 
+  /// Display only. Everyone sees it; nobody is found by it.
+  Future<identity.SetNicknameResponse> setNickname(
+    String token,
+    String nickname,
+  ) => _identity.setNickname(
+    identity.SetNicknameRequest(nickname: nickname),
+    options: _options(token),
+  );
+
   // Lobby.
 
   Future<lobby.ListMatchesResponse> listMatches(

@@ -79,7 +79,13 @@ class _Figures extends StatelessWidget {
           Text("HEAD TO HEAD", style: Theme.of(context).textTheme.labelSmall),
           const SizedBox(height: 6),
           for (final lobby.HeadToHead h in figures.headToHead)
-            _Line(h.opponentPublicId, "${h.won}–${h.lost}"),
+            _Line(
+              nameOf(
+                publicId: h.opponentPublicId,
+                nickname: h.opponentNickname,
+              ),
+              "${h.won}–${h.lost}",
+            ),
         ],
       ],
     );

@@ -14,6 +14,7 @@ module Pool.Server.Handlers
   , unauthenticated
   , mint
   , whoami
+  , chooseNickname
   , listFriends
   , addFriend
   , removeFriend
@@ -30,8 +31,10 @@ module Pool.Server.Handlers
   , initialBurst
   ) where
 
+import Control.Monad (forM_)
 import Data.ByteString qualified as BS
 import Data.IntMap.Strict qualified as IM
+import Data.Map.Strict qualified as Map
 import Data.ProtoLens (defMessage)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -48,6 +51,7 @@ import Pool.Server.Hub (Hub (..))
 import Pool.Server.Id (mintMatchId, mintPlayerId, mintToken, normalisePlayerId)
 import Pool.Server.Proto qualified as Conv
 import Pool.Table qualified as Table
+import Proto.Pool.V1.Common qualified as PC
 import Proto.Pool.V1.Identity qualified as PI
 import Proto.Pool.V1.Identity_Fields qualified as IF
 import Proto.Pool.V1.Lobby qualified as PL
@@ -107,7 +111,51 @@ mint e _ = go (0 :: Int)
               ok (defMessage & IF.token .~ unToken tok & IF.publicId .~ unPlayerId pid)
 
 whoami :: Ctx -> PI.WhoamiRequest -> Result PI.WhoamiResponse
-whoami ctx _ = ok (defMessage & IF.publicId .~ unPlayerId ctx.caller)
+whoami ctx _ = do
+  nick <- nicknameOf ctx.env ctx.caller
+  ok (defMessage & IF.publicId .~ unPlayerId ctx.caller & IF.nickname .~ nick)
+
+-- | Choose what everybody else calls you.
+--
+-- Display only: it is not unique, it authenticates nothing, and nobody is ever
+-- found by it — starting a match still takes the three words. Which is also
+-- why it is safe for it to be free text.
+chooseNickname :: Ctx -> PI.SetNicknameRequest -> Result PI.SetNicknameResponse
+chooseNickname ctx req = do
+  let cleaned = tidyNickname (req ^. IF.nickname)
+  ctx.env.db.setNickname ctx.caller cleaned
+  -- Everyone who can see the name has it denormalised into their view of the
+  -- match, so they are told rather than left to discover it on next launch.
+  matches <- ctx.env.db.matchesFor ctx.caller
+  mapM_ (broadcastMatch ctx.env) matches
+  ok (defMessage & IF.nickname .~ cleaned)
+
+-- | One line, no leading or trailing space, and short enough to sit in a list.
+-- Empty means the player has none and their three words are shown instead.
+tidyNickname :: Text -> Text
+tidyNickname =
+  T.strip
+    . T.take 24
+    . T.map (\c -> if c == '\n' || c == '\r' || c == '\t' then ' ' else c)
+    . T.filter (not . isControlish)
+  where
+    isControlish c = c < ' ' && c /= '\n' && c /= '\r' && c /= '\t'
+
+nicknameOf :: Env -> PlayerId -> IO Text
+nicknameOf e p = do
+  names <- e.db.nicknamesOf [p]
+  pure (Map.findWithDefault "" p names)
+
+-- | A match as somebody sees it, display name included. The only place a
+-- player's name and a match are put together.
+viewAs :: Env -> Match -> PlayerId -> IO PC.MatchView
+viewAs e m viewer = do
+  let other = opponentOf m viewer
+  names <- e.db.nicknamesOf [other]
+  pure (Conv.withOpponentName (Map.findWithDefault "" other names) (Conv.toMatchView m viewer))
+
+viewFor :: Ctx -> Match -> IO PC.MatchView
+viewFor ctx m = viewAs ctx.env m ctx.caller
 
 -- * Lobby
 
@@ -124,12 +172,14 @@ listFriends ctx _ = do
           , playerOnSide m m.state.msTurn == ctx.caller
           , opponentOf m ctx.caller == f
           ]
+  names <- ctx.env.db.nicknamesOf friends
   ok $
     defMessage
       & LF.friends
         .~ [ defMessage
                & LF.publicId .~ unPlayerId f
                & LF.matchesAwaitingYou .~ fromIntegral (waiting f)
+               & LF.nickname .~ Map.findWithDefault "" f names
            | f <- friends
            ]
 
@@ -153,7 +203,8 @@ listMatches :: Ctx -> PL.ListMatchesRequest -> Result PL.ListMatchesResponse
 listMatches ctx req = do
   matches <- ctx.env.db.matchesFor ctx.caller
   let visible = [m | m <- matches, not m.dismissed, req ^. LF.includeFinished || not (finished m)]
-  ok (defMessage & LF.matches .~ map (`Conv.toMatchView` ctx.caller) visible)
+  views <- mapM (viewFor ctx) visible
+  ok (defMessage & LF.matches .~ views)
 
 -- | Start a match. There is no invitation to accept: it simply appears in the
 -- opponent's list, and they may dismiss it until the first shot is taken.
@@ -165,7 +216,7 @@ createMatch ctx req = do
   case cached of
     Just mid ->
       ctx.env.db.loadMatch (MatchId mid) >>= \case
-        Just m -> ok (defMessage & LF.match .~ Conv.toMatchView m ctx.caller)
+        Just m -> viewFor ctx m >>= \v -> ok (defMessage & LF.match .~ v)
         Nothing -> bad (notFound "match vanished")
     Nothing -> do
       exists <- ctx.env.db.playerExists target
@@ -183,7 +234,7 @@ createMatch ctx req = do
             ctx.env.db.linkFriend ctx.caller target
             ctx.env.db.linkFriend target ctx.caller
             broadcastMatch ctx.env m
-            ok (defMessage & LF.match .~ Conv.toMatchView m ctx.caller)
+            viewFor ctx m >>= \v -> ok (defMessage & LF.match .~ v)
 
 -- | Withdraw a match nobody has shot in yet.
 dismissMatch :: Ctx -> PL.DismissMatchRequest -> Result PL.DismissMatchResponse
@@ -206,14 +257,14 @@ rematch ctx req = do
   case cached of
     Just mid ->
       ctx.env.db.loadMatch (MatchId mid) >>= \case
-        Just m -> ok (defMessage & LF.match .~ Conv.toMatchView m ctx.caller)
+        Just m -> viewFor ctx m >>= \v -> ok (defMessage & LF.match .~ v)
         Nothing -> bad (notFound "match vanished")
     Nothing -> withMatch ctx (MatchId (req ^. LF.matchId)) $ \old -> do
       m <- freshMatch ctx.env old.opponent old.breaker
       ctx.env.db.insertMatch m
       ctx.env.db.rememberKey key (unMatchId m.matchId)
       broadcastMatch ctx.env m
-      ok (defMessage & LF.match .~ Conv.toMatchView m ctx.caller)
+      viewFor ctx m >>= \v -> ok (defMessage & LF.match .~ v)
 
 getStats :: Ctx -> PL.GetStatsRequest -> Result PL.GetStatsResponse
 getStats ctx req = do
@@ -267,12 +318,13 @@ getReplay :: Ctx -> PL.GetReplayRequest -> Result PL.GetReplayResponse
 getReplay ctx req =
   withMatch ctx (MatchId (req ^. LF.matchId)) $ \m -> do
     shots <- ctx.env.db.shotsFor m.matchId
+    final <- viewFor ctx m
     ok $
       defMessage
         & LF.matchId .~ unMatchId m.matchId
         & LF.rackSeed .~ m.seed
         & LF.breaker .~ unPlayerId m.breaker
-        & LF.finalState .~ Conv.toMatchView m ctx.caller
+        & LF.finalState .~ final
         & LF.shots
           .~ [ defMessage
                  & LF.index .~ fromIntegral s.index
@@ -301,7 +353,7 @@ takeShot ctx req = do
       -- A retry after a flaky connection. The shot already happened; hand
       -- back current state rather than firing it twice.
       withMatch ctx (MatchId (req ^. PF.matchId)) $ \m ->
-        ok (defMessage & PF.after .~ Conv.toMatchView m ctx.caller)
+        viewFor ctx m >>= \v -> ok (defMessage & PF.after .~ v)
     Nothing -> withMatch ctx (MatchId (req ^. PF.matchId)) $ \m ->
       withTurn ctx m $ do
         let shot = Conv.fromShot (req ^. PF.shot)
@@ -339,10 +391,11 @@ takeShot ctx req = do
         ctx.env.db.rememberKey key (unMatchId m.matchId)
         recordStats ctx.env ctx.caller m shot verdict result
         broadcastShot ctx.env m' ctx.caller shot cuePos result
+        after <- viewFor ctx m'
         ok $
           defMessage
             & PF.result .~ Conv.toShotResult result
-            & PF.after .~ Conv.toMatchView m' ctx.caller
+            & PF.after .~ after
 
 -- | Place the cue ball after a foul, or behind the head string before the
 -- break.
@@ -368,7 +421,7 @@ placeCueBall ctx req =
                 m' = m {state = st {Rules.msBalls = placed}, updatedAt = t}
             ctx.env.db.saveMatch m'
             broadcastMatch ctx.env m'
-            ok (defMessage & PF.after .~ Conv.toMatchView m' ctx.caller)
+            viewFor ctx m' >>= \v -> ok (defMessage & PF.after .~ v)
 
 resign :: Ctx -> PP.ResignRequest -> Result PP.ResignResponse
 resign ctx req =
@@ -385,7 +438,7 @@ resign ctx req =
                 }
         ctx.env.db.saveMatch m'
         broadcastMatch ctx.env m'
-        ok (defMessage & PF.after .~ Conv.toMatchView m' ctx.caller)
+        viewFor ctx m' >>= \v -> ok (defMessage & PF.after .~ v)
 
 -- | Aim telemetry. Never persisted and never able to affect a verdict, which
 -- is exactly why it can be dropped freely.
@@ -404,7 +457,8 @@ initialBurst :: Ctx -> IO [PP.SubscribeResponse]
 initialBurst ctx = do
   matches <- ctx.env.db.matchesFor ctx.caller
   let live = [m | m <- matches, not m.dismissed]
-  pure (map (\m -> Conv.matchUpdated (Conv.toMatchView m ctx.caller)) live ++ [Conv.ready])
+  views <- mapM (viewFor ctx) live
+  pure (map Conv.matchUpdated views ++ [Conv.ready])
 
 -- * Shared
 
@@ -489,18 +543,15 @@ idemKeyFor (PlayerId p) k = p <> ":" <> k
 
 broadcastMatch :: Env -> Match -> IO ()
 broadcastMatch e m = do
-  e.hub.publish m.breaker (Conv.matchUpdated (Conv.toMatchView m m.breaker))
-  e.hub.publish m.opponent (Conv.matchUpdated (Conv.toMatchView m m.opponent))
+  forM_ [m.breaker, m.opponent] $ \who -> do
+    v <- viewAs e m who
+    e.hub.publish who (Conv.matchUpdated v)
 
 broadcastShot :: Env -> Match -> PlayerId -> Phys.Shot -> V2 -> Phys.ShotResult -> IO ()
 broadcastShot e m by shot cuePos result = do
-  send m.breaker
-  send m.opponent
-  where
-    send who =
-      e.hub.publish
-        who
-        (Conv.shotPlayed m.matchId by shot cuePos result (Conv.toMatchView m who))
+  forM_ [m.breaker, m.opponent] $ \who -> do
+    v <- viewAs e m who
+    e.hub.publish who (Conv.shotPlayed m.matchId by shot cuePos result v)
 
 -- | Fold a shot into the shooter's lifetime counters.
 recordStats :: Env -> PlayerId -> Match -> Phys.Shot -> Rules.Verdict -> Phys.ShotResult -> IO ()

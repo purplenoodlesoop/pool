@@ -21,13 +21,17 @@ module Pool.Server.Db
 import Control.Concurrent.MVar (MVar, newMVar, withMVar)
 import Control.Monad (when)
 import Data.Int (Int32, Int64)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as T
 import Database.Beam
 import Database.Beam.Migrate (CheckedDatabaseSettings, defaultMigratableDbSettings, unCheckDatabase)
 import Database.Beam.Migrate.Simple (VerificationResult (..), createSchema, verifySchema)
 import Database.Beam.Sqlite (Sqlite, SqliteM, runBeamSqlite)
 import Database.Beam.Sqlite.Migrate (migrationBackend)
-import Database.SQLite.Simple (Connection, execute_, open)
+import Data.String (fromString)
+import Database.SQLite.Simple (Connection, Only (..), Query, execute_, open, query_)
 import Pool.Rules qualified as Rules
 import Pool.Server.Domain
 
@@ -37,6 +41,9 @@ data PlayerT f = PlayerRow
   { playerPublicId :: C f Text
   , playerToken :: C f Text
   , playerCreated :: C f Int64
+  , -- | What other players see. Display only: not unique, authenticates
+    -- nothing, and never how somebody is found. Empty means "use the words".
+    playerNickname :: C f Text
   }
   deriving stock (Generic)
   deriving anyclass (Beamable)
@@ -191,6 +198,8 @@ data Db = Db
   , recallKey :: Text -> IO (Maybe Text)
   , readStats :: PlayerId -> IO Stats
   , writeStats :: PlayerId -> Stats -> IO ()
+  , setNickname :: PlayerId -> Text -> IO ()
+  , nicknamesOf :: [PlayerId] -> IO (Map PlayerId Text)
   }
 
 -- | The counter set, kept outside the beam row type so that handlers never
@@ -220,7 +229,20 @@ emptyStats =
     , breakAndRuns = 0
     }
 
--- | Open the database, creating the schema if this is a fresh file.
+-- | Schema changes to an existing database, in order.
+--
+-- The derived schema says what the tables should look like; it cannot say how
+-- to get an existing file there without losing what is in it. So each change
+-- is written once here and the file records how far it has been brought
+-- forward in SQLite's own @user_version@. A fresh database is created from the
+-- derived schema and simply starts at the end of this list.
+migrations :: [Query]
+migrations =
+  [ "ALTER TABLE players ADD COLUMN nickname TEXT NOT NULL DEFAULT \'\'"
+  ]
+
+-- | Open the database, creating the schema if this is a fresh file and
+-- bringing an existing one forward otherwise.
 openDb :: FilePath -> IO (Connection, Db)
 openDb path = do
   conn <- open path
@@ -229,13 +251,43 @@ openDb path = do
   -- published event.
   execute_ conn "PRAGMA journal_mode=WAL"
   execute_ conn "PRAGMA foreign_keys=ON"
+  fresh <- isFreshDatabase conn
+  if fresh
+    then do
+      runBeamSqlite conn (createSchema migrationBackend checkedPoolDb)
+      -- Created from the derived schema, so every change above is already in
+      -- it; recording that is what stops them being applied on the next start.
+      execute_ conn (stampVersion (length migrations))
+    else do
+      applied <- schemaVersion conn
+      mapM_ (execute_ conn) (drop applied migrations)
+      execute_ conn (stampVersion (length migrations))
   runBeamSqlite conn $ do
     verified <- verifySchema migrationBackend checkedPoolDb
     case verified of
       VerificationSucceeded -> pure ()
-      VerificationFailed _ -> createSchema migrationBackend checkedPoolDb
+      VerificationFailed reasons ->
+        error ("database schema does not match after migration: " <> show reasons)
   lock <- newMVar conn
   pure (conn, mkDb lock)
+
+-- | A database with no tables in it yet.
+isFreshDatabase :: Connection -> IO Bool
+isFreshDatabase conn = do
+  rows <-
+    query_
+      conn
+      "SELECT count(*) FROM sqlite_master WHERE type = \'table\' AND name NOT LIKE \'sqlite_%\'"
+  pure (case rows of [Only (n :: Int)] -> n == 0; _ -> True)
+
+schemaVersion :: Connection -> IO Int
+schemaVersion conn = do
+  rows <- query_ conn "PRAGMA user_version"
+  pure (case rows of [Only n] -> n; _ -> 0)
+
+-- | @user_version@ takes no parameters, hence the splice.
+stampVersion :: Int -> Query
+stampVersion n = fromString ("PRAGMA user_version = " <> show n)
 
 withDb :: FilePath -> (Db -> IO a) -> IO a
 withDb path act = do
@@ -249,7 +301,7 @@ mkDb lock =
         run $
           runInsert $
             insert (dbPlayers poolDb) $
-              insertValues [PlayerRow pid tok t]
+              insertValues [PlayerRow pid tok t ""]
     , playerByToken = \(Token tok) ->
         fmap (fmap (PlayerId . playerPublicId)) . run . runSelectReturningOne $
           select $
@@ -335,6 +387,25 @@ mkDb lock =
     , readStats = \(PlayerId pid) ->
         fmap (maybe emptyStats fromStatsRow) . run . runSelectReturningOne $
           select $ filter_ (\r -> statsPlayer r ==. val_ pid) $ all_ (dbStats poolDb)
+    , setNickname = \(PlayerId pid) nick ->
+        run $
+          runUpdate $
+            update
+              (dbPlayers poolDb)
+              (\p -> playerNickname p <-. val_ nick)
+              (\p -> playerPublicId p ==. val_ pid)
+    , nicknamesOf = \ids ->
+        let wanted = map unPlayerId ids
+         in fmap
+              ( Map.fromList
+                  . map (\p -> (PlayerId (playerPublicId p), playerNickname p))
+                  . filter (not . T.null . playerNickname)
+              )
+              . run
+              . runSelectReturningList
+              $ select
+              $ filter_ (\p -> playerPublicId p `in_` map val_ wanted)
+              $ all_ (dbPlayers poolDb)
     , writeStats = \(PlayerId pid) st ->
         run $ do
           existing <-

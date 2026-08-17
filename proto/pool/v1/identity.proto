@@ -14,6 +14,10 @@ service Identity {
   // Resolves the caller's token to their public id. Also the liveness probe
   // a client uses to discover that its build is too old.
   rpc Whoami(WhoamiRequest) returns (WhoamiResponse);
+  // A nickname is what other players see. It is display only: it is not
+  // unique, it authenticates nothing, and it is never how somebody is found —
+  // starting a match still takes the three words, which are the identity.
+  rpc SetNickname(SetNicknameRequest) returns (SetNicknameResponse);
 }
 
 message MintRequest {}
@@ -30,4 +34,16 @@ message WhoamiRequest {}
 
 message WhoamiResponse {
   string public_id = 1;
+  // Empty when none is set, in which case the three words are shown.
+  string nickname = 2;
+}
+
+message SetNicknameRequest {
+  // Trimmed and length-capped by the server. Empty clears it.
+  string nickname = 1;
+}
+
+message SetNicknameResponse {
+  // As stored, after trimming — so the client shows what everyone else will.
+  string nickname = 1;
 }

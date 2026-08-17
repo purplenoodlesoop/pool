@@ -26,6 +26,8 @@ service Lobby {
 
 message Friend {
   string public_id = 1;
+  // Display only, and empty when unset. Never used to find anybody.
+  string nickname = 3;
   // Convenience for the friend list: whether a match with them is waiting on
   // this player.
   uint32 matches_awaiting_you = 2;
@@ -112,6 +114,7 @@ message HeadToHead {
   string opponent_public_id = 1;
   uint32 won = 2;
   uint32 lost = 3;
+  string opponent_nickname = 4;
 }
 
 message GetStatsResponse {

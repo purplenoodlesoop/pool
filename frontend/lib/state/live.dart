@@ -31,12 +31,16 @@ abstract class Live with _$Live {
     /// rather than as deltas, so applying one is a replacement.
     required List<pb.MatchView> matches,
     required List<lobby.Friend> friends,
+
+    /// What this player has chosen to be called, empty if nothing.
+    required String nickname,
   }) = _Live;
 
   static const dark = Live(
     online: false,
     matches: <pb.MatchView>[],
     friends: <lobby.Friend>[],
+    nickname: "",
   );
 
   Live get up => copyWith(online: true);
@@ -110,6 +114,10 @@ const matchNoticed = Event<pb.MatchView>(debugLabel: "matchNoticed");
 /// resignation after — the server decides which is available and says so in
 /// [pb.MatchView.dismissable]; neither should happen on a single tap, so the
 /// tile asks first.
+/// Choose what everybody else calls you. Display only — nobody is found by
+/// it, so it is neither unique nor a credential.
+const nicknameChosen = Event<String>(debugLabel: "nicknameChosen");
+
 const askToRemove = Event<String>(debugLabel: "askToRemove");
 const keepMatch = Event<void>(debugLabel: "keepMatch");
 const removeMatch = Event<String>(debugLabel: "removeMatch");
@@ -138,6 +146,20 @@ final live = Store<Live>.accum((ctx) {
   ctx
     ..on(matchNoticed, (view) async* {
       yield ctx.current.withMatch(view);
+    })
+    ..on(nicknameChosen, (name) async* {
+      final me = session(ctx);
+      if (me == null) {
+        return;
+      }
+      try {
+        // The server trims it and hands back what it stored, so what is shown
+        // here is what everyone else will see rather than what was typed.
+        final stored = await api(ctx).setNickname(me.token, name);
+        yield ctx.current.copyWith(nickname: stored.nickname);
+      } on Object catch (error) {
+        noticed(ctx, humanise(error));
+      }
     })
     ..on(removeMatch, (matchId) async* {
       final me = session(ctx);
@@ -182,9 +204,13 @@ final live = Store<Live>.accum((ctx) {
         try {
           // What the subscription does not carry: the friends list, and
           // matches that have already finished.
+          // Whoami doubles as the build probe and is where this client learns
+          // its own display name.
+          final me2 = await client.whoami(me.token);
           final people = await client.listFriends(me.token);
           final all = await client.listMatches(me.token, includeFinished: true);
           yield ctx.current
+              .copyWith(nickname: me2.nickname)
               .withFriends(people.friends)
               .withMatches(all.matches);
 
@@ -249,6 +275,14 @@ final live = Store<Live>.accum((ctx) {
 }, debugLabel: "live");
 
 final matches = live.select((it) => it.matches, debugLabel: "matches");
+
+/// This player's nickname, and the name to show for them anywhere.
+final myNickname = live.select((it) => it.nickname, debugLabel: "myNickname");
+
+final myName = Store<String>.derive(
+  (source) => nameOf(publicId: myWords(source), nickname: myNickname(source)),
+  debugLabel: "myName",
+);
 
 final friends = live.select((it) => it.friends, debugLabel: "friends");
 

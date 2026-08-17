@@ -88,6 +88,8 @@ class _Identity extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
+        const _Nickname(),
+        const SizedBox(height: 4),
         GestureDetector(
           onTap: () async {
             await Clipboard.setData(ClipboardData(text: words));
@@ -105,11 +107,11 @@ class _Identity extends StatelessWidget {
               Flexible(
                 child: Text(
                   words,
-                  style: Theme.of(context).textTheme.displaySmall,
+                  style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ),
               const SizedBox(width: 10),
-              const Icon(Icons.copy_rounded, size: 17, color: chalkDim),
+              const Icon(Icons.copy_rounded, size: 15, color: chalkDim),
             ],
           ),
         ),
@@ -136,6 +138,34 @@ class _Notice extends StatelessWidget {
     ),
     null => const SizedBox.shrink(),
   };
+}
+
+/// What everybody else calls you. Free text and not unique: it is a label, not
+/// an identity, and the three words underneath remain how anybody finds you.
+class _Nickname extends StatelessWidget {
+  const _Nickname();
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = Caffeine.of(context);
+    final typed = context.state(nicknameTyped, listen: false);
+    return TextField(
+      controller: typed,
+      textInputAction: TextInputAction.done,
+      style: Theme.of(context).textTheme.displaySmall,
+      decoration: const InputDecoration(
+        hintText: "add a nickname",
+        border: InputBorder.none,
+        isDense: true,
+        contentPadding: EdgeInsets.zero,
+      ),
+      onSubmitted: (name) => nicknameChosen(scope, name),
+      onTapOutside: (_) {
+        FocusManager.instance.primaryFocus?.unfocus();
+        nicknameChosen(scope, typed.text);
+      },
+    );
+  }
 }
 
 /// Start a match by typing somebody's three words. There is no invitation to
@@ -248,6 +278,10 @@ class _ConfirmRemoval extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scope = Caffeine.of(context);
+    final them = nameOf(
+      publicId: match.opponent,
+      nickname: match.opponentNickname,
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 8, 6),
       child: Row(
@@ -256,7 +290,7 @@ class _ConfirmRemoval extends StatelessWidget {
             child: Text(
               match.dismissable
                   ? "withdraw — nobody has shot yet"
-                  : "resign — ${match.opponent} wins",
+                  : "resign — $them wins",
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),
@@ -289,7 +323,7 @@ class _FriendTile extends StatelessWidget {
       children: <Widget>[
         Expanded(
           child: Text(
-            friend.publicId,
+            nameOf(publicId: friend.publicId, nickname: friend.nickname),
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ),

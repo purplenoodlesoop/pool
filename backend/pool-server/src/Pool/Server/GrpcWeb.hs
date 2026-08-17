@@ -151,6 +151,7 @@ routes :: [Route]
 routes =
   [ anonymous @Identity @"mint" mint
   , authenticated @Identity @"whoami" whoami
+  , authenticated @Identity @"setNickname" chooseNickname
   , authenticated @Lobby @"listFriends" listFriends
   , authenticated @Lobby @"addFriend" addFriend
   , authenticated @Lobby @"removeFriend" removeFriend
