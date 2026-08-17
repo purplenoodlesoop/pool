@@ -21,7 +21,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The API goes first, and the web bundle only after it succeeds. A deploy
+  # that adds an RPC otherwise has a window where the new client is being
+  # served while the old server is still running, and every call to the new
+  # method fails. The reverse order has no such window: a server ahead of its
+  # clients still answers every method they know, and `minClientBuild` is the
+  # separate, deliberate lever for retiring old ones.
+  api:
+    runs-on: [self-hosted, pool]
+    steps:
+      - uses: actions/checkout@v4
+      # The runner is on the host being deployed, so POOL_HOST stays unset
+      # and the task switches in place rather than over ssh.
+      - run: nix run .#deploy-api
+
   web:
+    needs: api
     runs-on: [self-hosted, pool]
     steps:
       - uses: actions/checkout@v4
@@ -31,11 +46,3 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           POOL_API: ${{ vars.POOL_API }}
           POOL_PAGES_PROJECT: ${{ vars.POOL_PAGES_PROJECT }}
-
-  api:
-    runs-on: [self-hosted, pool]
-    steps:
-      - uses: actions/checkout@v4
-      # The runner is on the host being deployed, so POOL_HOST stays unset
-      # and the task switches in place rather than over ssh.
-      - run: nix run .#deploy-api

@@ -422,6 +422,12 @@ deployment actually has.
   costs the host nothing per visitor.
 - Frontend and API are **different origins**, so CORS is served by the Haskell
   binary and the API origin is baked into the bundle at build time.
+- **The API deploys first, and the bundle only if it succeeded.** The two halves
+  are never live at the same version simultaneously, so the only question is
+  which way the skew points. A server ahead of its clients still answers every
+  method they know. A bundle ahead of its server is a client calling methods
+  that do not exist yet — which is how a new feature ships broken to whoever
+  reloads during the gap.
 
 ### 15.1 Build identity
 
