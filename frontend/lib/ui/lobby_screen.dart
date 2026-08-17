@@ -153,11 +153,20 @@ class _Nickname extends StatelessWidget {
       controller: typed,
       textInputAction: TextInputAction.done,
       style: Theme.of(context).textTheme.displaySmall,
+      // It has to read as something you can type in. Rendered bare it looks
+      // like a heading, and a heading is not a thing anybody taps.
       decoration: const InputDecoration(
         hintText: "add a nickname",
-        border: InputBorder.none,
+        suffixIcon: Icon(Icons.edit_rounded, size: 18, color: chalkDim),
+        suffixIconConstraints: BoxConstraints(minWidth: 30, minHeight: 30),
+        enabledBorder: UnderlineInputBorder(
+          borderSide: BorderSide(color: Color(0x33FFFFFF)),
+        ),
+        focusedBorder: UnderlineInputBorder(
+          borderSide: BorderSide(color: Color(0xFF3DDC84)),
+        ),
         isDense: true,
-        contentPadding: EdgeInsets.zero,
+        contentPadding: EdgeInsets.only(bottom: 6),
       ),
       onSubmitted: (name) => nicknameChosen(scope, name),
       onTapOutside: (_) {
