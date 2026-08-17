@@ -204,7 +204,11 @@ The game does not need bidi:
   legibility wins at 3–5 KB.
 - Errors use **idiomatic gRPC status codes**; ADTs only where no code fits.
 - Stale clients send a build id and are rejected with `FAILED_PRECONDITION` plus
-  a `min_client_version` detail; the PWA force-updates its service worker.
+  a `min_client_version` detail. The client must **recognise that refusal and
+  say so**: it is the one failure retrying cannot fix, and a client that treats
+  it like any other dropped connection leaves the player looking at an empty
+  lobby and a silent retry loop — the exact silence the build id exists to
+  prevent.
 
 ## 10. Backend architecture
 

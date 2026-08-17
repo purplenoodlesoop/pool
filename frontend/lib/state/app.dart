@@ -1,6 +1,6 @@
 import "package:caffeine/caffeine.dart";
 import "package:freezed_annotation/freezed_annotation.dart";
-import "package:grpc/grpc_web.dart" show GrpcError;
+import "package:grpc/grpc_web.dart" show GrpcError, StatusCode;
 import "package:pool_app/net/api.dart";
 import "package:pool_app/state/session.dart";
 import "package:web/web.dart" as web;
@@ -140,6 +140,46 @@ final destination = Store<Destination>.accum((ctx) {
     });
   return const Destination.lobby();
 }, debugLabel: "destination");
+
+/// The server has refused this build.
+///
+/// A service worker can outlive a deploy, and a stale client silently
+/// misreading a changed message is worse than one that is told to update —
+/// which is the whole reason every request carries its build id. Retrying
+/// cannot help, so this is terminal until the page is reloaded.
+const outdated = Event<void>(debugLabel: "outdated");
+
+final Store<bool> stale = Store.accum((ctx) {
+  ctx.on(outdated, (_) async* {
+    yield true;
+  });
+  return false;
+}, debugLabel: "stale");
+
+/// Whether a failure is the server saying this bundle is too old.
+bool isOutdated(Object error) =>
+    error is GrpcError &&
+    error.code == StatusCode.failedPrecondition &&
+    (error.message ?? "").startsWith("min_client_version=");
+
+/// Something worth saying to the player, shown for a few seconds wherever
+/// they are. Anything that can fail silently is a bug waiting to be reported
+/// as "nothing happens".
+const noticed = Event<String>(debugLabel: "noticed");
+
+final Store<String?> notice = Store.accum((ctx) {
+  ctx.on(
+    noticed,
+    (message) async* {
+      yield message;
+      await Future<void>.delayed(const Duration(seconds: 4));
+      yield null;
+    },
+    // A new thing to say replaces the old one and restarts its welcome.
+    concurrency: Concurrency.restart,
+  );
+  return null;
+}, debugLabel: "notice");
 
 /// A key that makes a retry after a dropped mobile connection return the
 /// original result instead of doing the thing twice.

@@ -29,6 +29,7 @@ class LobbyScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
           children: <Widget>[
             const _Identity(),
+            const _Notice(),
             const SizedBox(height: 28),
             const _NewMatch(),
             if (waiting.isNotEmpty) ...<Widget>[
@@ -115,6 +116,26 @@ class _Identity extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Anything the lobby needs to say — a refused withdrawal, usually.
+class _Notice extends StatelessWidget {
+  const _Notice();
+
+  @override
+  Widget build(BuildContext context) => switch (context.state(notice)) {
+    final String message => Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: feltRaised,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(message, style: Theme.of(context).textTheme.bodyMedium),
+    ),
+    null => const SizedBox.shrink(),
+  };
 }
 
 /// Start a match by typing somebody's three words. There is no invitation to

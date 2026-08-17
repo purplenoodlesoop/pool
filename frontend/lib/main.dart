@@ -8,6 +8,7 @@ import "package:pool_app/theme.dart";
 import "package:pool_app/ui/lobby_screen.dart";
 import "package:pool_app/ui/record_screen.dart";
 import "package:pool_app/ui/table_screen.dart";
+import "package:web/web.dart" as web;
 
 void main() => runApp(const PoolApp());
 
@@ -36,21 +37,58 @@ class _Gate extends StatelessWidget {
   const _Gate();
 
   @override
-  Widget build(BuildContext context) => switch (context.state(identity)) {
-    Minting() => const _Racking(),
-    Stranded(:final error) => _Unreachable(error: error),
-    Known() => Caffeine(
-      scopeFactory: (context) => Caffeine.of(context).fork(
-        overrides: <StoreOverride>{
-          live,
-          confirming,
-          challenging,
-          opponentTyped,
-        },
+  Widget build(BuildContext context) {
+    // Refused builds first: nothing else on this page can work, and none of
+    // it would explain why.
+    if (context.state(stale)) {
+      return const _Outdated();
+    }
+    return switch (context.state(identity)) {
+      Minting() => const _Racking(),
+      Stranded(:final error) => _Unreachable(error: error),
+      Known() => Caffeine(
+        scopeFactory: (context) => Caffeine.of(context).fork(
+          overrides: <StoreOverride>{
+            live,
+            confirming,
+            challenging,
+            opponentTyped,
+          },
+        ),
+        child: const _Screens(),
       ),
-      child: const _Screens(),
+    };
+  }
+}
+
+/// A bundle the server will not talk to — a service worker that outlived a
+/// deploy. Reloading is the whole of the fix.
+class _Outdated extends StatelessWidget {
+  const _Outdated();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              "there is a newer version of pool",
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 20),
+            FilledButton(
+              onPressed: () => web.window.location.reload(),
+              child: const Text("reload"),
+            ),
+          ],
+        ),
+      ),
     ),
-  };
+  );
 }
 
 /// Where the app is, rendered from the destination rather than pushed.

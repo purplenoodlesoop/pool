@@ -80,8 +80,8 @@ final challenging = Store<Challenge>.accum((ctx) {
         ).rematch(me.token, matchId: matchId, idempotencyKey: idempotencyKey());
         matchNoticed(ctx, again.match);
         openMatch(ctx, again.match.matchId);
-      } on Object catch (_) {
-        // Rematch is idempotent; tapping again is the retry.
+      } on Object catch (error) {
+        noticed(ctx, humanise(error));
       }
     }, concurrency: Concurrency.drop);
   return Challenge.idle;

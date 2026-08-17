@@ -25,7 +25,7 @@ class TableScreen extends StatelessWidget {
     // to this table belong to this screen and die with it.
     scopeFactory: (context) => Caffeine.of(
       context,
-    ).fork(overrides: <StoreOverride>{game, synth, cue, shot, notice}),
+    ).fork(overrides: <StoreOverride>{game, synth, cue, shot}),
     child: const _Table(),
   );
 }

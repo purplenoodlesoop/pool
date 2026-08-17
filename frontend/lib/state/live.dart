@@ -17,13 +17,21 @@ part "live.freezed.dart";
 /// than a widget because it is a consequence of having an identity, not of
 /// anything being on screen — and because a scope cancels it on disposal
 /// without anybody remembering to.
-@immutable
-final class Live {
-  const Live({
-    required this.online,
-    required this.matches,
-    required this.friends,
-  });
+@freezed
+abstract class Live with _$Live {
+  const Live._();
+
+  const factory Live({
+    /// Whether the subscription is established. Drives the connection dot and
+    /// nothing else: play is unaffected by being offline except that shots
+    /// cannot be sent.
+    required bool online,
+
+    /// Every match, most recently touched first. Match views arrive complete
+    /// rather than as deltas, so applying one is a replacement.
+    required List<pb.MatchView> matches,
+    required List<lobby.Friend> friends,
+  }) = _Live;
 
   static const dark = Live(
     online: false,
@@ -31,51 +39,41 @@ final class Live {
     friends: <lobby.Friend>[],
   );
 
-  /// Whether the subscription is established. Drives the connection dot and
-  /// nothing else: play is unaffected by being offline except that shots
-  /// cannot be sent.
-  final bool online;
+  Live get up => copyWith(online: true);
 
-  /// Every match, most recently touched first. Match views arrive complete
-  /// rather than as deltas, so applying one is a replacement.
-  final List<pb.MatchView> matches;
+  Live get down => copyWith(online: false);
 
-  final List<lobby.Friend> friends;
-
-  Live get up => Live(online: true, matches: matches, friends: friends);
-
-  Live get down => Live(online: false, matches: matches, friends: friends);
-
-  Live withMatches(Iterable<pb.MatchView> all) => Live(
-    online: online,
+  Live withMatches(Iterable<pb.MatchView> all) => copyWith(
     matches:
         (List<pb.MatchView>.of(all)
               ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs)))
             .pipe(List<pb.MatchView>.unmodifiable),
-    friends: friends,
   );
 
-  Live withFriends(Iterable<lobby.Friend> all) => Live(
-    online: online,
-    matches: matches,
-    friends: List<lobby.Friend>.unmodifiable(all),
-  );
+  Live withFriends(Iterable<lobby.Friend> all) =>
+      copyWith(friends: List<lobby.Friend>.unmodifiable(all));
 
+  // Freezed puts the fields on the generated mixin rather than in this class,
+  // so an unqualified `matches` here resolves to the store of that name below
+  // instead of to the field. Hence `this`.
   Live withMatch(pb.MatchView one) {
-    final index = matches.indexWhere((m) => m.matchId == one.matchId);
+    final all = this.matches;
+    final index = all.indexWhere((m) => m.matchId == one.matchId);
     return withMatches(
       index < 0
-          ? <pb.MatchView>[...matches, one]
-          : <pb.MatchView>[
-              ...matches.take(index),
-              one,
-              ...matches.skip(index + 1),
-            ],
+          ? <pb.MatchView>[...all, one]
+          : <pb.MatchView>[...all.take(index), one, ...all.skip(index + 1)],
     );
   }
 
+  Live without(String matchId) => copyWith(
+    matches: List<pb.MatchView>.unmodifiable(
+      this.matches.where((m) => m.matchId != matchId),
+    ),
+  );
+
   pb.MatchView? operator [](String matchId) {
-    for (final match in matches) {
+    for (final match in this.matches) {
       if (match.matchId == matchId) {
         return match;
       }
@@ -149,14 +147,19 @@ final live = Store<Live>.accum((ctx) {
       }
       final client = api(ctx);
       try {
+        // Take the outcome from the answer rather than waiting to be told.
+        // Both of these also broadcast, but a player who resigns while the
+        // subscription happens to be down would otherwise watch the match sit
+        // there as though nothing had happened.
         if (match.dismissable) {
           await client.dismissMatch(me.token, matchId);
+          yield ctx.current.without(matchId);
         } else {
-          await client.resign(me.token, matchId);
+          final over = await client.resign(me.token, matchId);
+          yield ctx.current.withMatch(over.after);
         }
-      } on Object catch (_) {
-        // Both are idempotent and both broadcast, so the list corrects itself
-        // either way; tapping again is the retry.
+      } on Object catch (error) {
+        noticed(ctx, humanise(error));
       }
     })
     ..on(
@@ -219,8 +222,14 @@ final live = Store<Live>.accum((ctx) {
                 break;
             }
           }
-        } on Object catch (_) {
-          // Every failure is the same failure: the stream is gone.
+        } on Object catch (error) {
+          // Refusing this build is the one failure that retrying cannot fix.
+          if (isOutdated(error)) {
+            outdated(ctx);
+            yield ctx.current.down;
+            return;
+          }
+          // Every other failure is the same failure: the stream is gone.
           // Re-subscribing replays current state, so there is nothing to
           // reconcile and no missed-event window to worry about.
         }

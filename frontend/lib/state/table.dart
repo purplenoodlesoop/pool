@@ -106,23 +106,6 @@ const shotEventsCrossed = Event<List<pb.Event>>(
 
 const cueStruck = Event<double>(debugLabel: "cueStruck");
 
-/// Something worth saying to the player, shown for a few seconds.
-const noticed = Event<String>(debugLabel: "noticed");
-
-final Store<String?> notice = Store.accum((ctx) {
-  ctx.on(
-    noticed,
-    (message) async* {
-      yield message;
-      await Future<void>.delayed(const Duration(seconds: 4));
-      yield null;
-    },
-    // A new thing to say replaces the old one and restarts its welcome.
-    concurrency: Concurrency.restart,
-  );
-  return null;
-}, debugLabel: "notice");
-
 // ── Lining up ───────────────────────────────────────────────────────────────
 
 /// How the player is addressing the ball.
@@ -258,7 +241,13 @@ Offset _onTable(Offset world, pb.MatchView match) => Offset(
     TableGeometry.width - TableGeometry.ballRadius,
   ),
   match.behindHeadString
-      ? world.dy.clamp(TableGeometry.ballRadius, TableGeometry.headString)
+      ? world.dy.clamp(
+          TableGeometry.ballRadius,
+          // The server asks for strictly behind the line, so stopping the
+          // drag exactly on it would place a ball it then refuses to let you
+          // shoot. A millimetre short is invisible and always accepted.
+          TableGeometry.headString - 0.001,
+        )
       : world.dy.clamp(
           TableGeometry.ballRadius,
           TableGeometry.length - TableGeometry.ballRadius,
