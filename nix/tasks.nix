@@ -136,6 +136,17 @@
           -e "s|<meta name=\"pool-build\" content=\"[^\"]*\">|<meta name=\"pool-build\" content=\"$build\">|" \
           "$staged/index.html"
 
+        # Version the entry points in their URLs rather than trusting anyone to
+        # revalidate them. A cached bundle from a previous deploy is not a
+        # stale asset, it is a different program talking to a newer server, and
+        # the host will not let a browser be argued out of its cache.
+        ${pkgs.gnused}/bin/sed -i \
+          "s|src=\"flutter_bootstrap.js\"|src=\"flutter_bootstrap.js?v=$build\"|" \
+          "$staged/index.html"
+        ${pkgs.gnused}/bin/sed -i \
+          "s|\"main\.dart\.js\"|\"main.dart.js?v=$build\"|g" \
+          "$staged/flutter_bootstrap.js"
+
         ${pkgs.wrangler}/bin/wrangler pages deploy \
           "$staged" --project-name "$project" --branch main --commit-dirty=true
       '';
