@@ -3,6 +3,7 @@ import "dart:async";
 import "package:caffeine/caffeine.dart";
 import "package:flutter/material.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
+import "package:pool_app/gen/pool/v1/common.pb.dart" as pb;
 import "package:pool_app/gen/pool/v1/play.pb.dart" as play;
 import "package:pool_app/net/api.dart";
 import "package:pool_app/state/session.dart";
@@ -163,7 +164,7 @@ class _SessionGateState extends State<SessionGate> {
             }
             switch (event.whichEvent()) {
               case play.SubscribeResponse_Event.matchUpdated:
-                context.fire(matchObserved, event.matchUpdated);
+                _noteMatch(session, event.matchUpdated);
               case play.SubscribeResponse_Event.shotPlayed:
                 context
                   ..fire(matchObserved, event.shotPlayed.after)
@@ -182,6 +183,31 @@ class _SessionGateState extends State<SessionGate> {
           onDone: () => _reconnect(session),
           cancelOnError: true,
         );
+  }
+
+  /// Record a match, and refresh the friends list when it is one we have not
+  /// seen.
+  ///
+  /// Being challenged is how you learn that somebody exists, and friendship is
+  /// mutual — but the list itself is fetched rather than pushed, so a new
+  /// opponent would otherwise not appear until the next launch.
+  void _noteMatch(Session session, pb.MatchView match) {
+    final known = Caffeine.of(
+      context,
+    ).read(matches).any((m) => m.matchId == match.matchId);
+    context.fire(matchObserved, match);
+    if (!known) {
+      unawaited(
+        widget.api
+            .listFriends(session.token)
+            .then((list) {
+              if (mounted) {
+                context.fire(friendsReplaced, list.friends);
+              }
+            })
+            .catchError((Object _) {}),
+      );
+    }
   }
 
   /// Reconnect with a fixed delay. Re-subscribing replays current state, so

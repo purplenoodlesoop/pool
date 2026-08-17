@@ -18,6 +18,8 @@ common warnings
         DuplicateRecordFields
         OverloadedRecordDot
         MultiWayIf
+        DataKinds
+        AllowAmbiguousTypes
     ghc-options:
         -Wall
         -Werror

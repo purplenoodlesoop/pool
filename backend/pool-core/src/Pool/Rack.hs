@@ -69,12 +69,17 @@ rack :: Seed -> Balls
 rack seed =
   IM.fromList ((cueBall, stationaryAt breakPosition) : zip assignment (map stationaryAt slots))
   where
-    -- Row r holds r+1 balls, offset half a ball per row. Spaced a fraction
-    -- of a millimetre apart rather than exactly touching: balls in contact
-    -- put a contact root at t = 0, which the event loop has to discard, and
-    -- leaving that on a knife edge invites a missed collision on the break.
-    -- Real racks are never perfectly tight either.
-    spacing = ballDiameter * 1.002
+    -- Row r holds r+1 balls, offset half a ball per row, touching.
+    --
+    -- Touching is not a detail: it is what makes a break behave like a break.
+    -- Separate the balls by even a tenth of a millimetre and the impulse stops
+    -- propagating through the pack as a shock — the front ball takes nearly
+    -- everything and leaves, the rest barely stir, and a full-power break
+    -- drives five balls to a cushion instead of ten and pots nothing. An
+    -- earlier version spaced them apart to avoid a contact root sitting at
+    -- t = 0; the event loop now resolves overlapping contacts directly, so
+    -- the gap bought nothing and cost the break.
+    spacing = ballDiameter
     slots =
       [ V2
           (footSpotX + (fromIntegral i - fromIntegral r / 2) * spacing)

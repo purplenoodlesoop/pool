@@ -33,9 +33,18 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Builder (Builder, byteString, word32BE, word8)
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as LBS
+import Data.List (find)
 import Data.ProtoLens (Message, decodeMessage, encodeMessage)
+import Data.ProtoLens.Service.Types
+  ( HasMethodImpl (..)
+  , Service (..)
+  , StreamingType (..)
+  )
+import Data.Proxy (Proxy (..))
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import GHC.TypeLits (KnownSymbol, symbolVal)
 import Network.HTTP.Types
   ( Header
   , hContentType
@@ -50,7 +59,9 @@ import Pool.Server.Domain (PlayerId, Token (..))
 import Pool.Server.Env (Env (..))
 import Pool.Server.Handlers
 import Pool.Server.Hub qualified as Hub
-import Proto.Pool.V1.Play (SubscribeResponse)
+import Proto.Pool.V1.Identity (Identity)
+import Proto.Pool.V1.Lobby (Lobby)
+import Proto.Pool.V1.Play (Play, SubscribeResponse)
 import System.Timeout (timeout)
 
 -- | How long a subscription may sit silent before a keepalive is sent.
@@ -61,78 +72,156 @@ import System.Timeout (timeout)
 keepaliveMicros :: Int
 keepaliveMicros = 20 * 1000 * 1000
 
+-- | One servable method.
+--
+-- The path is not written down anywhere: it is read off the generated service
+-- descriptor, so renaming an RPC in the @.proto@ moves the route with it and
+-- a typo cannot compile. The handler's request and response types are pinned
+-- to that method's @MethodInput@ and @MethodOutput@ for the same reason, and
+-- the streaming kind is a constraint rather than a convention — a
+-- server-streaming method cannot be served as unary by mistake.
+data Route = Route
+  { routePath :: ![Text]
+  , routeHandler :: !Handler
+  }
+
+data Handler
+  = Anonymous (Env -> ByteString -> IO (Either Status ByteString))
+  | Authenticated (Ctx -> ByteString -> IO (Either Status ByteString))
+  | Streaming (Ctx -> (Builder -> IO ()) -> IO () -> IO ())
+
+-- | @pool.v1.Lobby/CreateMatch@, from the schema.
+type Addressable s m =
+  ( Service s
+  , HasMethodImpl s m
+  , KnownSymbol (ServicePackage s)
+  , KnownSymbol (ServiceName s)
+  , KnownSymbol (MethodName s m)
+  )
+
+pathOf :: forall s m. (Addressable s m) => [Text]
+pathOf =
+  [ T.pack (symbolVal (Proxy @(ServicePackage s)) <> "." <> symbolVal (Proxy @(ServiceName s)))
+  , T.pack (symbolVal (Proxy @(MethodName s m)))
+  ]
+
+type UnaryMethod s m =
+  ( Addressable s m
+  , Message (MethodInput s m)
+  , Message (MethodOutput s m)
+  , MethodStreamingType s m ~ 'NonStreaming
+  )
+
+anonymous ::
+  forall s m.
+  (UnaryMethod s m) =>
+  (Env -> MethodInput s m -> IO (Either Status (MethodOutput s m))) ->
+  Route
+anonymous handler = Route (pathOf @s @m) (Anonymous (coding handler))
+
+authenticated ::
+  forall s m.
+  (UnaryMethod s m) =>
+  (Ctx -> MethodInput s m -> IO (Either Status (MethodOutput s m))) ->
+  Route
+authenticated handler = Route (pathOf @s @m) (Authenticated (coding handler))
+
+serverStreaming ::
+  forall s m.
+  ( Addressable s m
+  , MethodStreamingType s m ~ 'ServerStreaming
+  ) =>
+  (Ctx -> (Builder -> IO ()) -> IO () -> IO ()) ->
+  Route
+serverStreaming handler = Route (pathOf @s @m) (Streaming handler)
+
+-- | Adapt a typed handler to raw bytes.
+coding ::
+  (Message a, Message b) =>
+  (ctx -> a -> IO (Either Status b)) ->
+  ctx ->
+  ByteString ->
+  IO (Either Status ByteString)
+coding handler ctx raw = case decodeMessage raw of
+  Left err -> pure (Left (invalidArgument ("undecodable request: " <> T.pack err)))
+  Right msg -> fmap (fmap encodeMessage) (handler ctx msg)
+
+-- | Everything this server serves.
+routes :: [Route]
+routes =
+  [ anonymous @Identity @"mint" mint
+  , authenticated @Identity @"whoami" whoami
+  , authenticated @Lobby @"listFriends" listFriends
+  , authenticated @Lobby @"addFriend" addFriend
+  , authenticated @Lobby @"removeFriend" removeFriend
+  , authenticated @Lobby @"listMatches" listMatches
+  , authenticated @Lobby @"createMatch" createMatch
+  , authenticated @Lobby @"dismissMatch" dismissMatch
+  , authenticated @Lobby @"rematch" rematch
+  , authenticated @Lobby @"getStats" getStats
+  , authenticated @Lobby @"getReplay" getReplay
+  , authenticated @Play @"takeShot" takeShot
+  , authenticated @Play @"placeCueBall" placeCueBall
+  , authenticated @Play @"resign" resign
+  , authenticated @Play @"sendPresence" sendPresence
+  , serverStreaming @Play @"subscribe" subscription
+  ]
+
 application :: Env -> Application
 application env req respond
   | requestMethod req == methodOptions = respond (preflight env req)
   | null (pathInfo req) = respond (plain "pool\n")
   | requestMethod req /= methodPost = respond (plain "gRPC-Web only\n")
-  | otherwise = case pathInfo req of
-      ["pool.v1.Identity", "Mint"] -> anon (unaryOf mint)
-      ["pool.v1.Identity", "Whoami"] -> authed (unaryOf whoami)
-      ["pool.v1.Lobby", "ListFriends"] -> authed (unaryOf listFriends)
-      ["pool.v1.Lobby", "AddFriend"] -> authed (unaryOf addFriend)
-      ["pool.v1.Lobby", "RemoveFriend"] -> authed (unaryOf removeFriend)
-      ["pool.v1.Lobby", "ListMatches"] -> authed (unaryOf listMatches)
-      ["pool.v1.Lobby", "CreateMatch"] -> authed (unaryOf createMatch)
-      ["pool.v1.Lobby", "DismissMatch"] -> authed (unaryOf dismissMatch)
-      ["pool.v1.Lobby", "Rematch"] -> authed (unaryOf rematch)
-      ["pool.v1.Lobby", "GetStats"] -> authed (unaryOf getStats)
-      ["pool.v1.Lobby", "GetReplay"] -> authed (unaryOf getReplay)
-      ["pool.v1.Play", "TakeShot"] -> authed (unaryOf takeShot)
-      ["pool.v1.Play", "PlaceCueBall"] -> authed (unaryOf placeCueBall)
-      ["pool.v1.Play", "Resign"] -> authed (unaryOf resign)
-      ["pool.v1.Play", "SendPresence"] -> authed (unaryOf sendPresence)
-      ["pool.v1.Play", "Subscribe"] -> subscription
-      _ -> respond (notFoundResponse)
+  | otherwise = case find (\r -> routePath r == pathInfo req) routes of
+      Nothing -> respond notFoundResponse
+      Just route -> case routeHandler route of
+        Anonymous handler -> serveUnary (handler env)
+        Authenticated handler -> withCaller env req $ \case
+          Left st -> respond (statusOnly cors st)
+          Right caller -> serveUnary (handler Ctx {env = env, caller = caller})
+        Streaming handler -> withCaller env req $ \case
+          Left st -> respond (statusOnly cors st)
+          Right caller ->
+            respond $
+              responseStream status200 (grpcHeaders cors) $
+                handler Ctx {env = env, caller = caller}
   where
     cors = corsHeaders env req
 
-    anon handler = do
+    serveUnary run = do
       body <- wholeBody req
       case (checkBuild env req, unframe body) of
         (Just st, _) -> respond (statusOnly cors st)
         (_, Nothing) -> respond (statusOnly cors (invalidArgument "malformed frame"))
         (_, Just payload) -> do
-          outcome <- handler env payload
+          outcome <- run payload
           respond (unaryResponse cors outcome)
-
-    authed handler = withCaller env req $ \case
-      Left st -> respond (statusOnly cors st)
-      Right caller -> do
-        body <- wholeBody req
-        case unframe body of
-          Nothing -> respond (statusOnly cors (invalidArgument "malformed frame"))
-          Just payload -> do
-            outcome <- handler Ctx {env = env, caller = caller} payload
-            respond (unaryResponse cors outcome)
-
-    subscription = withCaller env req $ \case
-      Left st -> respond (statusOnly cors st)
-      Right caller -> do
-        let ctx = Ctx {env = env, caller = caller}
-        respond $
-          responseStream status200 (grpcHeaders cors) $ \write flush -> do
-            burst <- initialBurst ctx
-            mapM_ (\m -> write (frame (encodeMessage m)) >> flush) burst
-            outcome <-
-              try @SomeException $
-                Hub.withSubscription env.hub caller $ \chan ->
-                  forever $ do
-                    next <- timeout keepaliveMicros (atomically (readTChan chan))
-                    case next of
-                      -- Nothing to say, but the connection must be seen to be
-                      -- alive; an empty frame is valid and costs five bytes.
-                      Nothing -> write (frame BS.empty) >> flush
-                      Just (msg :: SubscribeResponse) -> write (frame (encodeMessage msg)) >> flush
-            case outcome of
-              Left _ -> pure ()
-              Right () -> pure ()
-            write (trailerFrame (Status 0 "")) >> flush
 
     notFoundResponse =
       responseLBS status404 ((hContentType, "text/plain") : cors) "no such method\n"
 
-    plain t = responseLBS status200 ((hContentType, "text/plain") : cors) t
+    plain body = responseLBS status200 ((hContentType, "text/plain") : cors) body
+
+-- | The one server-streaming call: every event for one player, on one
+-- connection.
+subscription :: Ctx -> (Builder -> IO ()) -> IO () -> IO ()
+subscription ctx write flush = do
+  burst <- initialBurst ctx
+  mapM_ (\m -> write (frame (encodeMessage m)) >> flush) burst
+  outcome <-
+    try @SomeException $
+      Hub.withSubscription ctx.env.hub ctx.caller $ \chan ->
+        forever $ do
+          next <- timeout keepaliveMicros (atomically (readTChan chan))
+          case next of
+            -- Nothing to say, but the connection must be seen to be alive; an
+            -- empty frame is valid and costs five bytes.
+            Nothing -> write (frame BS.empty) >> flush
+            Just (msg :: SubscribeResponse) -> write (frame (encodeMessage msg)) >> flush
+  case outcome of
+    Left _ -> pure ()
+    Right () -> pure ()
+  write (trailerFrame (Status 0 "")) >> flush
 
 -- | Authenticate the caller from the token header.
 withCaller :: Env -> Request -> (Either Status PlayerId -> IO a) -> IO a
@@ -254,15 +343,3 @@ preflight env req =
 wholeBody :: Request -> IO ByteString
 wholeBody = fmap LBS.toStrict . strictRequestBody
 
--- | Adapt a typed handler to raw bytes.
-unaryOf ::
-  (Message a, Message b) =>
-  (ctx -> a -> IO (Either Status b)) ->
-  ctx ->
-  ByteString ->
-  IO (Either Status ByteString)
-unaryOf handler ctx raw = case decodeMessage raw of
-  Left err -> pure (Left (invalidArgument ("undecodable request: " <> tshow err)))
-  Right msg -> fmap (fmap encodeMessage) (handler ctx msg)
-  where
-    tshow = TE.decodeUtf8 . BC.pack

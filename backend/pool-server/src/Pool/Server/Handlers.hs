@@ -176,9 +176,12 @@ createMatch ctx req = do
             m <- freshMatch ctx.env ctx.caller target
             ctx.env.db.insertMatch m
             ctx.env.db.rememberKey key (unMatchId m.matchId)
-            -- The opponent may not have this person as a friend yet; seeing
-            -- the match is what lets them add one.
+            -- Playing someone is what makes them a person you know, and it
+            -- is symmetric: the opponent did not ask for this match, so if
+            -- only one side were recorded they would have no way to start
+            -- the next one.
             ctx.env.db.linkFriend ctx.caller target
+            ctx.env.db.linkFriend target ctx.caller
             broadcastMatch ctx.env m
             ok (defMessage & LF.match .~ Conv.toMatchView m ctx.caller)
 

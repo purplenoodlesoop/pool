@@ -189,7 +189,7 @@ class _MatchScreenState extends State<MatchScreen> {
           _game.placing = null;
         }
       }
-      await widget.api.takeShot(
+      final outcome = await widget.api.takeShot(
         widget.session.token,
         matchId: match.matchId,
         shot: pb.Shot(
@@ -200,6 +200,19 @@ class _MatchScreenState extends State<MatchScreen> {
         ),
         idempotencyKey: "shot-${DateTime.now().microsecondsSinceEpoch}",
       );
+      // A break that fails to drive four balls to a cushion is re-racked. The
+      // table simply resets, which is indistinguishable from a glitch unless
+      // somebody says so.
+      final reracked =
+          match.phase == pb.MatchPhase.MATCH_PHASE_BREAK &&
+          outcome.after.phase == pb.MatchPhase.MATCH_PHASE_BREAK;
+      if (reracked && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("illegal break — four balls must reach a cushion"),
+          ),
+        );
+      }
     } on Object catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -219,6 +232,43 @@ class _MatchScreenState extends State<MatchScreen> {
   /// Which pocket has been named for the eight. Only the eight is a called
   /// shot, so this is null for everything else.
   int? _called;
+
+  /// Whether this gesture is moving the cue ball rather than aiming.
+  ///
+  /// Having ball in hand must not cost you the ability to aim, which is what
+  /// happens if every drag repositions the ball. Grabbing the cue ball moves
+  /// it; dragging anywhere else lines the shot up — the same split a player
+  /// makes with their hand on a real table.
+  var _movingCueBall = false;
+
+  /// Whether the table currently accepts input at all.
+  var _playable = false;
+
+  void _beginDrag(Offset local, pb.MatchView match, {required bool canPlace}) {
+    if (!_playable) {
+      return;
+    }
+    final world = _game.projection.toWorld(local);
+    final grabbed =
+        (world - _cueBall(match)).distance < TableGeometry.ballDiameter * 1.8;
+    _movingCueBall = canPlace && grabbed;
+    if (_movingCueBall) {
+      _place(local, match);
+    } else {
+      _aimAt(local, match);
+    }
+  }
+
+  void _continueDrag(Offset local, pb.MatchView match) {
+    if (!_playable) {
+      return;
+    }
+    if (_movingCueBall) {
+      _place(local, match);
+    } else {
+      _aimAt(local, match);
+    }
+  }
 
   Offset _cueBall(pb.MatchView match) {
     final placing = _placing;
@@ -241,7 +291,8 @@ class _MatchScreenState extends State<MatchScreen> {
     }
     final yours = match.turn == widget.session.publicId;
     final over = match.phase == pb.MatchPhase.MATCH_PHASE_FINISHED;
-    final placing = match.ballInHand && yours && !over;
+    final canPlace = match.ballInHand && yours && !over;
+    _playable = yours && !over;
 
     _game
       ..showMatch(match, yourTurn: yours)
@@ -258,21 +309,11 @@ class _MatchScreenState extends State<MatchScreen> {
                 child: LayoutBuilder(
                   builder: (context, box) => GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onPanStart: (d) => over || !yours
-                        ? null
-                        : placing
-                        ? _place(d.localPosition, match)
-                        : _aimAt(d.localPosition, match),
-                    onPanUpdate: (d) => over || !yours
-                        ? null
-                        : placing
-                        ? _place(d.localPosition, match)
-                        : _aimAt(d.localPosition, match),
-                    onTapDown: (d) => over || !yours
-                        ? null
-                        : placing
-                        ? _place(d.localPosition, match)
-                        : _aimAt(d.localPosition, match),
+                    onPanStart: (d) =>
+                        _beginDrag(d.localPosition, match, canPlace: canPlace),
+                    onPanUpdate: (d) => _continueDrag(d.localPosition, match),
+                    onTapDown: (d) =>
+                        _beginDrag(d.localPosition, match, canPlace: canPlace),
                     child: GameWidget<PoolGame>(game: _game),
                   ),
                 ),
