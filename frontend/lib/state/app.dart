@@ -1,5 +1,6 @@
 import "package:caffeine/caffeine.dart";
 import "package:freezed_annotation/freezed_annotation.dart";
+import "package:grpc/grpc_web.dart" show GrpcError;
 import "package:pool_app/net/api.dart";
 import "package:pool_app/state/session.dart";
 import "package:web/web.dart" as web;
@@ -144,10 +145,12 @@ final destination = Store<Destination>.accum((ctx) {
 /// original result instead of doing the thing twice.
 String idempotencyKey() => DateTime.now().microsecondsSinceEpoch.toString();
 
-/// gRPC failures arrive with a status and a sentence; the sentence is the part
-/// a player can act on.
-String humanise(Object error) {
-  final text = error.toString();
-  final colon = text.lastIndexOf(": ");
-  return colon >= 0 ? text.substring(colon + 2) : text;
-}
+/// gRPC failures carry a sentence written for the player; the code, the
+/// details and the trailers beside it are for us.
+///
+/// Reading it off the end of `toString` — which is what this used to do —
+/// lands inside the trailers map and shows the player "{})".
+String humanise(Object error) => switch (error) {
+  GrpcError(:final String message) => message,
+  _ => error.toString(),
+};
