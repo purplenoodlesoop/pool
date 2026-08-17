@@ -55,19 +55,19 @@ data Phase
   | -- | Broken, groups not yet assigned.
     OpenTable
   | -- | The named player has the named group.
-    Assigned !Player !Group
-  | Finished !Player
+    Assigned Player Group
+  | Finished Player
   deriving stock (Eq, Show)
 
 data MatchState = MatchState
-  { msPhase :: !Phase
-  , msTurn :: !Player
-  , msBalls :: !Balls
-  , msBallInHand :: !Bool
+  { msPhase :: Phase
+  , msTurn :: Player
+  , msBalls :: Balls
+  , msBallInHand :: Bool
   , -- | Placement restricted to behind the head string. True only before the
     -- break.
-    msBehindHeadString :: !Bool
-  , msSeed :: !Seed
+    msBehindHeadString :: Bool
+  , msSeed :: Seed
   }
   deriving stock (Eq, Show)
 
@@ -75,13 +75,13 @@ data Foul
   = -- | The cue ball touched nothing.
     NoContact
   | -- | First contact was not a legal target.
-    WrongBallFirst !BallId
+    WrongBallFirst BallId
   | -- | After contact, no ball reached a cushion and nothing was potted.
     NoRailAfterContact
   | -- | The cue ball was potted.
     ScratchFoul
   | -- | A ball left the playing surface.
-    BallOffTable !BallId
+    BallOffTable BallId
   | -- | The eight was shot at without naming a pocket.
     EightNotCalled
   deriving stock (Eq, Show)
@@ -92,17 +92,17 @@ data Outcome
   | -- | Legal shot, nothing potted.
     TurnPasses
   | -- | Foul; the opponent shoots with ball in hand.
-    FoulAgainst !Player
+    FoulAgainst Player
   | -- | The break failed to drive four balls to cushions.
     Rerack
-  | Won !Player
+  | Won Player
   deriving stock (Eq, Show)
 
 data Verdict = Verdict
-  { vOutcome :: !Outcome
-  , vFouls :: ![Foul]
-  , vPotted :: ![BallId]
-  , vState :: !MatchState
+  { vOutcome :: Outcome
+  , vFouls :: [Foul]
+  , vPotted :: [BallId]
+  , vState :: MatchState
   }
   deriving stock (Eq, Show)
 

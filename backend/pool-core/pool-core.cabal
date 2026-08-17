@@ -10,7 +10,6 @@ common warnings
         DerivingStrategies
         LambdaCase
         OverloadedStrings
-        StrictData
     ghc-options:
         -Wall
         -Werror

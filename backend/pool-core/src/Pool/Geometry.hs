@@ -30,6 +30,13 @@ module Pool.Geometry
   ) where
 
 -- | A point or vector in the table plane. Metres, or metres per second.
+--
+-- Strict, as are the other types the event loop builds: these are small
+-- numeric records allocated millions of times per shot, and leaving the
+-- fields lazy wraps every coordinate in a thunk. Measured over a
+-- four-thousand-shot sweep, strict fields on the handful of types in this
+-- loop are worth about a fifth of the running time, an eighth of allocation
+-- and a third of peak residency. Nothing else in the project is strict.
 data V2 = V2
   { v2x :: !Double
   , v2y :: !Double

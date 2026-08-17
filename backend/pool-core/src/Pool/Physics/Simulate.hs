@@ -102,14 +102,14 @@ velAt k t = add2 (ballVel (kinBall k)) (scale2 t (kinAcc k))
 -- the player, so it never reaches the wire.
 data Trigger
   = Regime
-  | HitCushion !BallId !Cushion
-  | Jaw !BallId !V2
-  | PocketDrop !BallId !Int
-  | Pair !BallId !BallId
+  | HitCushion BallId Cushion
+  | Jaw BallId V2
+  | PocketDrop BallId Int
+  | Pair BallId BallId
 
 data Candidate = Candidate
-  { candTime :: !Double
-  , candTrigger :: !Trigger
+  { candTime :: Double
+  , candTrigger :: Trigger
   }
 
 -- | Run a shot to completion.

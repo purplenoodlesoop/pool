@@ -81,8 +81,8 @@ keepaliveMicros = 20 * 1000 * 1000
 -- the streaming kind is a constraint rather than a convention — a
 -- server-streaming method cannot be served as unary by mistake.
 data Route = Route
-  { routePath :: ![Text]
-  , routeHandler :: !Handler
+  { routePath :: [Text]
+  , routeHandler :: Handler
   }
 
 data Handler

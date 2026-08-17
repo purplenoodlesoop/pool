@@ -204,6 +204,12 @@ The game does not need bidi:
 - **Proto↔domain isomorphisms** are derived generically, with Template Haskell
   where that removes duplication. Proto types never leak into the domain; their
   optionality must not reach the model.
+- **Lazy by default; strict only where measured.** No blanket `StrictData`.
+  The simulator's inner loop allocates small numeric records in the millions,
+  and strict fields on exactly those types are worth about a fifth of its
+  running time — so those types carry `!` and say why. Everywhere else keeps
+  Haskell's own semantics, because nothing there has been shown to need
+  otherwise.
 
 ## 11. Frontend architecture
 

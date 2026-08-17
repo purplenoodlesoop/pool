@@ -38,6 +38,8 @@ data MotionState
     Pocketed
   deriving stock (Eq, Show, Enum, Bounded)
 
+-- | Strict for the reason given on 'V2': this is the event loop's working
+-- value.
 data Ball = Ball
   { ballPos :: !V2
   , ballVel :: !V2
@@ -78,23 +80,23 @@ data Segment = Segment
   deriving stock (Eq, Show)
 
 data EventKind
-  = BallBall !BallId !BallId
-  | BallCushion !BallId
+  = BallBall BallId BallId
+  | BallCushion BallId
   | -- | Ball and pocket.
-    Potted !BallId !Int
+    Potted BallId Int
   | -- | The cue ball specifically, and the pocket it fell in.
-    Scratch !Int
-  | OffTable !BallId
+    Scratch Int
+  | OffTable BallId
   | -- | Every ball has come to rest; the shot is over.
     Rest
   deriving stock (Eq, Show)
 
 data Event = Event
-  { evTime :: !Double
-  , evKind :: !EventKind
+  { evTime :: Double
+  , evKind :: EventKind
   , -- | Kinetic energy dissipated, in joules. Drives audio synthesis on the
     -- client, which is the only consumer that cares about magnitude.
-    evEnergy :: !Double
+    evEnergy :: Double
   }
   deriving stock (Eq, Show)
 
@@ -102,22 +104,22 @@ data Event = Event
 -- entire persisted record: the simulator is deterministic, so the trajectory
 -- is reproducible and never stored.
 data Shot = Shot
-  { shotAngle :: !Double
+  { shotAngle :: Double
   , -- | Normalised 0..1.
-    shotPower :: !Double
+    shotPower :: Double
   , -- | Contact point on the cue ball face in units of the radius. x is side
     -- spin, positive to the right of the aim line; y is follow when positive
     -- and draw when negative.
-    shotSpin :: !V2
-  , shotCalledPocket :: !(Maybe Int)
+    shotSpin :: V2
+  , shotCalledPocket :: Maybe Int
   }
   deriving stock (Eq, Show)
 
 data ShotResult = ShotResult
-  { resultSegments :: ![Segment]
-  , resultEvents :: ![Event]
-  , resultDuration :: !Double
-  , resultFinal :: !Balls
+  { resultSegments :: [Segment]
+  , resultEvents :: [Event]
+  , resultDuration :: Double
+  , resultFinal :: Balls
   }
   deriving stock (Eq, Show)
 

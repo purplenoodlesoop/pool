@@ -97,17 +97,17 @@ momentOfInertia = 0.4 * ballMass * ballRadius * ballRadius
 -- | A straight length of cushion, given as the segment its nose traces.
 -- The normal points into the table.
 data Cushion = Cushion
-  { cushionFrom :: !(Double, Double)
-  , cushionTo :: !(Double, Double)
-  , cushionNormal :: !(Double, Double)
+  { cushionFrom :: (Double, Double)
+  , cushionTo :: (Double, Double)
+  , cushionNormal :: (Double, Double)
   }
   deriving stock (Eq, Show)
 
 -- | A pocket, as the circle a ball's centre must enter to be captured.
 data Pocket = Pocket
-  { pocketId :: !Int
-  , pocketCentre :: !(Double, Double)
-  , pocketRadius :: !Double
+  { pocketId :: Int
+  , pocketCentre :: (Double, Double)
+  , pocketRadius :: Double
   }
   deriving stock (Eq, Show)
 
