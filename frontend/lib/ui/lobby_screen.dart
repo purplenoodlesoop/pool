@@ -164,7 +164,12 @@ class _Nickname extends StatelessWidget {
       onSubmitted: (name) => nicknameChosen(scope, name),
       onTapOutside: (_) {
         FocusManager.instance.primaryFocus?.unfocus();
-        nicknameChosen(scope, typed.text);
+        // Only if it actually changed: pressing done and then tapping away
+        // would otherwise send the same name twice, and the second one is a
+        // request that can fail for no reason anybody can act on.
+        if (typed.text.trim() != context.state(myNickname, listen: false)) {
+          nicknameChosen(scope, typed.text);
+        }
       },
     );
   }

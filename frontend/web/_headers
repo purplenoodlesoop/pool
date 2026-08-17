@@ -1,0 +1,37 @@
+# Cache-Control for the deployed bundle, read by Cloudflare Pages.
+#
+# The entry points must not be cached, or a deploy is invisible until the
+# browser decides to ask again — which by default is four hours, and survives
+# reinstalling an installed app, because the cache belongs to the browser
+# rather than to the app. That is worth spelling out: everything below is
+# content that changes on every deploy, and it is small.
+#
+# The heavy things — the engine, fonts, images — are versioned by path and can
+# be kept for as long as anyone likes.
+
+/index.html
+  Cache-Control: no-cache
+
+/flutter_bootstrap.js
+  Cache-Control: no-cache
+
+/main.dart.js
+  Cache-Control: no-cache
+
+/flutter_service_worker.js
+  Cache-Control: no-cache
+
+/manifest.json
+  Cache-Control: no-cache
+
+/version.json
+  Cache-Control: no-cache
+
+/assets/*
+  Cache-Control: public, max-age=86400
+
+/canvaskit/*
+  Cache-Control: public, max-age=604800, immutable
+
+/icons/*
+  Cache-Control: public, max-age=604800
