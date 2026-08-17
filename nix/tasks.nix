@@ -86,14 +86,18 @@
       description = "Switch the server on its host";
       body = ''
         set -euo pipefail
-        host="''${POOL_HOST:?set POOL_HOST to the ssh destination}"
         flake="''${POOL_HOST_FLAKE:-/etc/nixos}"
-        # Built on the host rather than here: this machine may be
-        # aarch64-darwin, which cannot produce an x86_64-linux closure. The
-        # host pulls the new revision itself, so nothing is copied over the
-        # wire but the instruction.
-        ssh "$host" "sudo nix flake update pool --flake $flake && \
+        # The host pulls the new revision itself, so nothing crosses the wire
+        # but the instruction — this machine may be aarch64-darwin, which
+        # cannot produce an x86_64-linux closure in the first place. Run from
+        # the host (as CI does), POOL_HOST is unset and it switches in place.
+        switch="sudo nix flake update pool --flake $flake && \
           sudo nixos-rebuild switch --flake $flake"
+        if [ -n "''${POOL_HOST:-}" ]; then
+          ssh "$POOL_HOST" "$switch"
+        else
+          eval "$switch"
+        fi
       '';
     };
 
@@ -104,7 +108,12 @@
         : "''${CLOUDFLARE_API_TOKEN:?}" "''${CLOUDFLARE_ACCOUNT_ID:?}"
         project="''${POOL_PAGES_PROJECT:-pool}"
         api="''${POOL_API:?set POOL_API to the public API origin}"
-        build="''${POOL_BUILD_ID:-$(git rev-parse --short HEAD)}"
+        # Build ids are compared as strings by the server to decide whether a
+        # client is too old, so they have to sort. A commit date in UTC does; a
+        # revision does not. Nix derives the same value for the deployed server
+        # from the flake input's lastModifiedDate, so the two agree without
+        # either being told.
+        build="''${POOL_BUILD_ID:-$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d%H%M%S HEAD)}"
 
         root="$(git rev-parse --show-toplevel)"
         out="$(nix build --no-link --print-out-paths "$root#pool-web")"
