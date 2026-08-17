@@ -12,6 +12,7 @@ module Pool.Server.Handlers
   , permissionDenied
   , failedPrecondition
   , unauthenticated
+  , unimplemented
   , mint
   , whoami
   , chooseNickname
@@ -67,12 +68,13 @@ data Status = Status
   }
   deriving stock (Show)
 
-invalidArgument, notFound, permissionDenied, failedPrecondition, unauthenticated :: Text -> Status
+invalidArgument, notFound, permissionDenied, failedPrecondition, unauthenticated, unimplemented :: Text -> Status
 invalidArgument = Status 3
 notFound = Status 5
 permissionDenied = Status 7
 failedPrecondition = Status 9
 unauthenticated = Status 16
+unimplemented = Status 12
 
 -- | What a handler runs against: the environment, plus who is calling.
 data Ctx = Ctx
@@ -450,15 +452,21 @@ sendPresence ctx req =
       (Conv.presence m.matchId ctx.caller req)
     ok defMessage
 
--- | What a client is sent the moment it subscribes: every live match, then a
--- marker saying the burst is over. Re-subscribing is therefore all the
--- recovery a dropped connection needs.
+-- | What a client is sent the moment it subscribes: a marker saying the
+-- connection is up, then every match still being played. Re-subscribing is
+-- therefore all the recovery a dropped connection needs.
+--
+-- The marker comes first because it means /connected/, and a connection is
+-- established before anything is said over it. Behind it the burst is only the
+-- unfinished matches: a subscription exists to carry play, and a player who
+-- has finished a hundred games should not pay for them on every reconnect.
+-- Finished games are history, and history is fetched.
 initialBurst :: Ctx -> IO [PP.SubscribeResponse]
 initialBurst ctx = do
   matches <- ctx.env.db.matchesFor ctx.caller
-  let live = [m | m <- matches, not m.dismissed]
-  views <- mapM (viewFor ctx) live
-  pure (map Conv.matchUpdated views ++ [Conv.ready])
+  let ongoing = [m | m <- matches, not m.dismissed, not (finished m)]
+  views <- mapM (viewFor ctx) ongoing
+  pure (Conv.ready : map Conv.matchUpdated views)
 
 -- * Shared
 

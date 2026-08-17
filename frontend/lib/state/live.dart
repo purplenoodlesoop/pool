@@ -202,18 +202,6 @@ final live = Store<Live>.accum((ctx) {
         }
         final client = api(ctx);
         try {
-          // What the subscription does not carry: the friends list, and
-          // matches that have already finished.
-          // Whoami doubles as the build probe and is where this client learns
-          // its own display name.
-          final me2 = await client.whoami(me.token);
-          final people = await client.listFriends(me.token);
-          final all = await client.listMatches(me.token, includeFinished: true);
-          yield ctx.current
-              .copyWith(nickname: me2.nickname)
-              .withFriends(people.friends)
-              .withMatches(all.matches);
-
           await for (final event in client.subscribe(me.token)) {
             switch (event.whichEvent()) {
               case play.SubscribeResponse_Event.matchUpdated:
@@ -242,6 +230,25 @@ final live = Store<Live>.accum((ctx) {
                 presenceObserved(ctx, event.presence);
               case play.SubscribeResponse_Event.ready:
                 yield ctx.current.up;
+                // What the subscription does not carry: the friends list,
+                // this player's own name, and matches already finished.
+                //
+                // Fetched here rather than before subscribing, so that being
+                // connected depends on the connection and on nothing else —
+                // three round trips in front of it is three round trips of
+                // looking offline. Awaiting inside the loop pauses the stream,
+                // so whatever arrives meanwhile is applied after this and wins,
+                // which is the order that keeps the newer state.
+                final me2 = await client.whoami(me.token);
+                final people = await client.listFriends(me.token);
+                final all = await client.listMatches(
+                  me.token,
+                  includeFinished: true,
+                );
+                yield ctx.current
+                    .copyWith(nickname: me2.nickname)
+                    .withFriends(people.friends)
+                    .withMatches(all.matches);
               case play.SubscribeResponse_Event.notSet:
                 // A keepalive, so intermediaries do not reap a connection
                 // waiting on the opponent's next move.

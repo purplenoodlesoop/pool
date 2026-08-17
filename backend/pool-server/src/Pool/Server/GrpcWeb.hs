@@ -51,7 +51,6 @@ import Network.HTTP.Types
   , methodOptions
   , methodPost
   , status200
-  , status404
   )
 import Network.Wai
 import Pool.Server.Db (Db (..))
@@ -198,8 +197,12 @@ application env req respond
           outcome <- run payload
           respond (unaryResponse cors outcome)
 
-    notFoundResponse =
-      responseLBS status404 ((hContentType, "text/plain") : cors) "no such method\n"
+    -- A gRPC status rather than a bare 404. A client that asks for a method
+    -- this server does not have is a client from a newer deploy, and it
+    -- deserves to be told that: a response without trailers is reported by
+    -- every gRPC-Web library as a transport failure, which sends whoever is
+    -- debugging it looking at CORS instead of at the version skew.
+    notFoundResponse = statusOnly cors (unimplemented "no such method")
 
     plain body = responseLBS status200 ((hContentType, "text/plain") : cors) body
 

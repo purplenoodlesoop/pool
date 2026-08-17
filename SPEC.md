@@ -182,6 +182,12 @@ binary. No Envoy, no `grpcwebproxy`, no C core.**
   already carried by the generated code's type families. The router reads them
   from there, so a renamed method is a type error rather than a 404 discovered
   in a browser. No string literal in the server names an RPC.
+- **Every reply carries a gRPC status, including the failures.** An unknown
+  method is `UNIMPLEMENTED`, not a bare 404. A response without trailers is
+  reported by every gRPC-Web client as a transport error — `package:grpc` calls
+  it a "potential CORS issue" — so an untyped response turns a plain version
+  skew into a phantom infrastructure bug. Nothing this server says is allowed to
+  be untyped.
 - **Binary gRPC-Web, never base64 `-text`.** If `package:grpc`'s stock web
   transport cannot be pointed at a fetch/`ReadableStream` implementation, we
   write that transport. The 33% base64 tax is not acceptable.
@@ -195,7 +201,19 @@ constraint, not a Haskell one, and it is not worked around with WebSockets.
 The game does not need bidi:
 
 - **Downlink** — one server-stream per player, `Subscribe`, carrying events for
-  *all* their matches over a single connection.
+  *all* their matches over a single connection. Its first frame is `ready`,
+  before any content: it means *connected*, and a connection exists before
+  anything is said over it. Behind that marker the stream opens with the
+  matches still being played — not the finished ones. A subscription carries
+  play; a player who has finished a hundred games must not pay for them on
+  every reconnect, and history has somewhere else to come from.
+- **The connection is what the connection indicator reports.** Nothing is
+  fetched ahead of `Subscribe` to decide whether the client is online. What the
+  stream does not carry — the friends list, this player's own name, finished
+  matches — is fetched *after* `ready` arrives, from inside the loop that reads
+  the stream, so that reading pauses for the duration and later events are
+  applied after the catch-up rather than racing it. Round trips in front of the
+  subscription are round trips spent looking offline.
 - **Uplink, commands** — unary. Shot, cue-ball placement, resign, rematch,
   dismiss. Discrete, reliable, and idempotent via a client-generated UUID.
 - **Uplink, presence** — the opponent watches your cue move while you aim.
