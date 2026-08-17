@@ -268,10 +268,13 @@ The game does not need bidi:
   case is a compile error everywhere it matters rather than a silent fallthrough.
   Freezed's `copyWith` is what makes a transition a one-liner and is why no
   model needs a hand-written builder.
-  The generated part files are **not committed**, for the same reason the
-  protobuf bindings are not: generated code in the tree is a second source of
-  truth waiting to drift. `nix run .#codegen` materialises them for editors and
-  the Nix build regenerates them itself.
+  The generated part files **are committed**, unlike the protobuf bindings.
+  Not for want of trying: `dart run` resolves through pub, so generating them
+  inside the build needs a network the sandbox does not have, and build_runner
+  is a dev dependency that is not runnable there — the same wall that has
+  `pubspec.lock.json` committed. `nix run .#codegen` refreshes them, and
+  forgetting to is a compile error rather than a silent drift, because a model
+  whose fields have changed no longer matches its generated mixin.
   This applies to data. A resource is not data: the API client, the audio
   context, the render loop and a text controller stay ordinary classes.
 - **Immutable by default.** A state change produces a new value; nothing is

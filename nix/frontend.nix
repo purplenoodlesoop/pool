@@ -35,15 +35,12 @@ let
     pubspecLock = lib.importJSON lockJson;
     targetFlutterPlatform = "web";
 
-    # Freezed emits a part file beside each model, so the models are only
-    # complete once the generator has run. It runs here rather than being
-    # committed, for the same reason the protobuf bindings are not committed:
-    # generated code that can drift from its source is a second source of
-    # truth. `nix run .#codegen` does the same thing in the working tree so
-    # that editors can see it.
-    preBuild = ''
-      dart run build_runner build
-    '';
+    # Freezed's part files are committed rather than generated here: `dart run`
+    # resolves through pub, which needs a network the sandbox does not have,
+    # and build_runner is a dev dependency that is not runnable inside it. The
+    # same reason pubspec.lock.json is committed. `nix run .#codegen` refreshes
+    # them, and forgetting to is a compile error rather than a silent drift —
+    # a model whose fields have changed no longer matches its generated mixin.
   };
 in
 {
