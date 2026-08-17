@@ -184,22 +184,24 @@ simulate initial =
           case IM.lookup i accOpen of
             Nothing -> (accSegs, IM.insert i (t, b) accOpen)
             Just (ts, b0)
-              | sameRegime b0 b -> (accSegs, accOpen)
+              | continuous t ts b0 b -> (accSegs, accOpen)
               | otherwise -> (mkSegment i ts b0 t : accSegs, IM.insert i (t, b) accOpen)
 
-    -- Position is part of the comparison, not just the regime. Contacts are
-    -- resolved with a small positional correction as well as an impulse, and
-    -- a correction that did not close the segment would leave the client
-    -- evaluating a quadratic from a stale origin — a divergence that
-    -- accumulates silently over a shot.
-    sameRegime :: Ball -> Ball -> Bool
-    sameRegime a b =
-      let (aa, alphaA) = accelerations a
-          (ab, alphaB) = accelerations b
-       in ballState a == ballState b
-            && norm2 (sub2 (ballPos a) (ballPos b)) < 1e-12
-            && norm2 (sub2 aa ab) < 1e-12
-            && norm3 (sub3 alphaA alphaB) < 1e-12
+    -- A segment stays open only while the ball is still where the segment
+    -- says it should be. The test is against the segment's own prediction,
+    -- not against the ball's starting position: ordinary motion must not end
+    -- a segment, but a collision or a positional correction must, or the
+    -- client would keep evaluating a quadratic the simulator has abandoned.
+    continuous :: Double -> Double -> Ball -> Ball -> Bool
+    continuous t ts b0 b =
+      let predicted = evolve (t - ts) b0
+          (a0, alpha0) = accelerations b0
+          (a1, alpha1) = accelerations b
+       in ballState b0 == ballState b
+            && norm2 (sub2 (ballPos predicted) (ballPos b)) < 1e-9
+            && norm2 (sub2 (ballVel predicted) (ballVel b)) < 1e-9
+            && norm2 (sub2 a0 a1) < 1e-9
+            && norm3 (sub3 alpha0 alpha1) < 1e-9
 
 positionChanged :: Ball -> Ball -> Bool
 positionChanged a b = norm2 (sub2 (ballPos a) (ballPos b)) > 0

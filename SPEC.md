@@ -120,7 +120,9 @@ transmitted as **piecewise-analytic motion segments**, not sampled frames:
 Segment = { ball, t_start, t_end, state, p0, v0, a, w0, alpha }
 ```
 
-- Exact, not sampled. ~20–100 segments per shot, 3–5 KB.
+- Exact, not sampled. Measured: a typical shot is 20–40 segments and 2–3 KB;
+  a full-power break, the worst case, is around 200 segments and 16 KB. Frames
+  sampled at 60 Hz would be an order of magnitude larger and still approximate.
 - The client evaluates a polynomial at the current frame time, so rendering is
   correct at any refresh rate and scrubbing is free.
 - **Ball orientation** (visible rolling of stripes and numbers) is integrated
