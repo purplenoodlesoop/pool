@@ -238,7 +238,10 @@ emptyStats =
 -- derived schema and simply starts at the end of this list.
 migrations :: [Query]
 migrations =
-  [ "ALTER TABLE players ADD COLUMN nickname TEXT NOT NULL DEFAULT \'\'"
+  [ -- VARCHAR rather than TEXT: the two are the same to SQLite, but the
+    -- derived schema is written in terms of VARCHAR and verification compares
+    -- the declared type rather than the affinity.
+    "ALTER TABLE players ADD COLUMN nickname VARCHAR NOT NULL DEFAULT \'\'"
   ]
 
 -- | Open the database, creating the schema if this is a fresh file and
