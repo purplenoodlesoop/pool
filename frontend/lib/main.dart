@@ -40,9 +40,14 @@ class _Gate extends StatelessWidget {
     Minting() => const _Racking(),
     Stranded(:final error) => _Unreachable(error: error),
     Known() => Caffeine(
-      scopeFactory: (context) => Caffeine.of(
-        context,
-      ).fork(overrides: <StoreOverride>{live, challenging, opponentTyped}),
+      scopeFactory: (context) => Caffeine.of(context).fork(
+        overrides: <StoreOverride>{
+          live,
+          confirming,
+          challenging,
+          opponentTyped,
+        },
+      ),
       child: const _Screens(),
     ),
   };

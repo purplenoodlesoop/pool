@@ -1,6 +1,7 @@
 import "dart:ui" show Offset, Rect;
 
 import "package:freezed_annotation/freezed_annotation.dart";
+import "package:pool_app/gen/pool/v1/common.pb.dart" as pb;
 
 part "table_geometry.freezed.dart";
 
@@ -91,4 +92,26 @@ abstract class TableProjection with _$TableProjection {
   );
 
   double metres(double m) => m * scale;
+}
+
+/// Where the cue ball is, or is about to be.
+///
+/// After a scratch the ball is out of play, and the server spots it for a
+/// player who simply shoots instead of placing it first — behind the head
+/// string before the break, otherwise centred a quarter up the table. This
+/// mirrors that rule exactly. The two must agree: the client draws the ball
+/// and aims from it, and the server decides where it actually was, so a
+/// disagreement is an aiming line that lies.
+Offset cueBallOf(pb.MatchView match, Offset? placing) {
+  if (placing != null) {
+    return placing;
+  }
+  for (final ball in match.table.balls) {
+    if (ball.ball == 0 && !ball.pocketed) {
+      return Offset(ball.pos.x, ball.pos.y);
+    }
+  }
+  return match.behindHeadString
+      ? const Offset(TableGeometry.width / 2, TableGeometry.headString / 2)
+      : const Offset(TableGeometry.width / 2, TableGeometry.length / 4);
 }

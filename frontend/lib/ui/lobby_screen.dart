@@ -166,32 +166,94 @@ class _MatchTile extends StatelessWidget {
   final bool yours;
 
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(top: 8),
-    decoration: BoxDecoration(
-      color: feltRaised,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(
-        color: yours ? const Color(0xFF1E8449) : const Color(0x1AFFFFFF),
+  Widget build(BuildContext context) {
+    final scope = Caffeine.of(context);
+    final asking = context.state(confirming) == match.matchId;
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      decoration: BoxDecoration(
+        color: feltRaised,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: yours ? const Color(0xFF1E8449) : const Color(0x1AFFFFFF),
+        ),
       ),
-    ),
-    child: ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      title: Text(
-        match.opponent,
-        style: Theme.of(context).textTheme.titleMedium,
+      child: Column(
+        children: <Widget>[
+          ListTile(
+            contentPadding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+            title: Text(
+              match.opponent,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            subtitle: Text(
+              _describe(match, context.state(myWords)),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  yours
+                      ? Icons.play_arrow_rounded
+                      : Icons.hourglass_empty_rounded,
+                  color: yours ? const Color(0xFF3DDC84) : chalkDim,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  color: chalkDim,
+                  tooltip: match.dismissable ? "withdraw" : "resign",
+                  onPressed: () => askToRemove(scope, match.matchId),
+                ),
+              ],
+            ),
+            onTap: () => openMatch(scope, match.matchId),
+          ),
+          if (asking) _ConfirmRemoval(match: match),
+        ],
       ),
-      subtitle: Text(
-        _describe(match, context.state(myWords)),
-        style: Theme.of(context).textTheme.bodyMedium,
+    );
+  }
+}
+
+/// Asking before a match disappears. Withdrawing costs nothing; resigning
+/// hands the other player the win, so it says so rather than hiding behind a
+/// bin icon.
+class _ConfirmRemoval extends StatelessWidget {
+  const _ConfirmRemoval({required this.match});
+
+  final pb.MatchView match;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = Caffeine.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 8, 6),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              match.dismissable
+                  ? "withdraw — nobody has shot yet"
+                  : "resign — ${match.opponent} wins",
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
+          TextButton(
+            onPressed: () => keepMatch(scope),
+            child: const Text("keep"),
+          ),
+          TextButton(
+            onPressed: () => removeMatch(scope, match.matchId),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFD8352A),
+            ),
+            child: Text(match.dismissable ? "withdraw" : "resign"),
+          ),
+        ],
       ),
-      trailing: Icon(
-        yours ? Icons.play_arrow_rounded : Icons.hourglass_empty_rounded,
-        color: yours ? const Color(0xFF3DDC84) : chalkDim,
-      ),
-      onTap: () => openMatch(Caffeine.of(context), match.matchId),
-    ),
-  );
+    );
+  }
 }
 
 class _FriendTile extends StatelessWidget {

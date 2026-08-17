@@ -169,6 +169,14 @@ class PoolGame extends FlameGame {
     final held = placing;
     if (held != null && !isAnimating) {
       result[0] = held;
+    } else if (!result.containsKey(0) &&
+        view.ballInHand &&
+        _yourTurn &&
+        !isAnimating) {
+      // Scratched: the ball is out of play until it is placed. Draw it at the
+      // spot the server would give it anyway, because a player who cannot see
+      // their cue ball can neither move it nor aim with it.
+      result[0] = cueBallOf(view, null);
     }
     return result;
   }

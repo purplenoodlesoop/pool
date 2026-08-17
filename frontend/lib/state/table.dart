@@ -265,20 +265,6 @@ Offset _onTable(Offset world, pb.MatchView match) => Offset(
         ),
 );
 
-/// Where the cue ball is: in the player's hand if they are holding it, on the
-/// table otherwise.
-Offset cueBallOf(pb.MatchView match, Offset? placing) {
-  if (placing != null) {
-    return placing;
-  }
-  for (final ball in match.table.balls) {
-    if (ball.ball == 0 && !ball.pocketed) {
-      return Offset(ball.pos.x, ball.pos.y);
-    }
-  }
-  return const Offset(TableGeometry.width / 2, TableGeometry.headString / 2);
-}
-
 // ── Taking a shot, and watching one ─────────────────────────────────────────
 
 @freezed

@@ -108,6 +108,29 @@ const presenceObserved = Event<play.Presence>(debugLabel: "presenceObserved");
 /// is only so that the table can be opened without waiting for it.
 const matchNoticed = Event<pb.MatchView>(debugLabel: "matchNoticed");
 
+/// Taking a match off the list. A withdrawal before anybody has shot, a
+/// resignation after — the server decides which is available and says so in
+/// [pb.MatchView.dismissable]; neither should happen on a single tap, so the
+/// tile asks first.
+const askToRemove = Event<String>(debugLabel: "askToRemove");
+const keepMatch = Event<void>(debugLabel: "keepMatch");
+const removeMatch = Event<String>(debugLabel: "removeMatch");
+
+/// The match whose removal is being confirmed, if any.
+final confirming = Store<String?>.accum((ctx) {
+  ctx
+    ..on(askToRemove, (matchId) async* {
+      yield matchId;
+    })
+    ..on(keepMatch, (_) async* {
+      yield null;
+    })
+    ..on(removeMatch, (_) async* {
+      yield null;
+    });
+  return null;
+}, debugLabel: "confirming");
+
 const _dial = Event<void>(debugLabel: "dial");
 const _redial = Event<void>(debugLabel: "redial");
 
@@ -117,6 +140,24 @@ final live = Store<Live>.accum((ctx) {
   ctx
     ..on(matchNoticed, (view) async* {
       yield ctx.current.withMatch(view);
+    })
+    ..on(removeMatch, (matchId) async* {
+      final me = session(ctx);
+      final match = ctx.current[matchId];
+      if (me == null || match == null) {
+        return;
+      }
+      final client = api(ctx);
+      try {
+        if (match.dismissable) {
+          await client.dismissMatch(me.token, matchId);
+        } else {
+          await client.resign(me.token, matchId);
+        }
+      } on Object catch (_) {
+        // Both are idempotent and both broadcast, so the list corrects itself
+        // either way; tapping again is the retry.
+      }
     })
     ..on(
       _redial,
