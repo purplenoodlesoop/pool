@@ -152,21 +152,14 @@ class _Nickname extends StatelessWidget {
     return TextField(
       controller: typed,
       textInputAction: TextInputAction.done,
-      style: Theme.of(context).textTheme.displaySmall,
-      // It has to read as something you can type in. Rendered bare it looks
-      // like a heading, and a heading is not a thing anybody taps.
+      style: Theme.of(context).textTheme.titleMedium,
+      // Deliberately the same shape as the field below it. That one is
+      // instantly recognisable as somewhere you type, and this was not —
+      // rendered large and bare it read as a heading, which nobody taps.
       decoration: const InputDecoration(
         hintText: "add a nickname",
         suffixIcon: Icon(Icons.edit_rounded, size: 18, color: chalkDim),
-        suffixIconConstraints: BoxConstraints(minWidth: 30, minHeight: 30),
-        enabledBorder: UnderlineInputBorder(
-          borderSide: BorderSide(color: Color(0x33FFFFFF)),
-        ),
-        focusedBorder: UnderlineInputBorder(
-          borderSide: BorderSide(color: Color(0xFF3DDC84)),
-        ),
-        isDense: true,
-        contentPadding: EdgeInsets.only(bottom: 6),
+        suffixIconConstraints: BoxConstraints(minWidth: 40, minHeight: 24),
       ),
       onSubmitted: (name) => nicknameChosen(scope, name),
       onTapOutside: (_) {
