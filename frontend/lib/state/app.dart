@@ -1,0 +1,153 @@
+import "package:caffeine/caffeine.dart";
+import "package:freezed_annotation/freezed_annotation.dart";
+import "package:pool_app/net/api.dart";
+import "package:pool_app/state/session.dart";
+import "package:web/web.dart" as web;
+
+part "app.freezed.dart";
+
+/// The root scope: the client, who you are, and where you are.
+///
+/// Nothing here is passed down a constructor. A widget that needs the server
+/// reads [api]; a widget that needs your three words reads [myWords]. That is
+/// what keeps the screens free of plumbing, and it is what lets a test swap
+/// any of it out with a `MappingStoreOverride` without touching a widget.
+
+/// Where the API lives and which build this is, read from the page.
+///
+/// Meta tags rather than compile-time constants. The API address differs
+/// between a laptop talking to the box over the tailnet and the public host,
+/// and the build id is stamped at deploy time — reading both at runtime means
+/// one bundle serves either.
+String _config(String name, String fallback) {
+  final content =
+      web.document
+          .querySelector('meta[name="$name"]')
+          ?.getAttribute("content") ??
+      "";
+  return content.isEmpty ? fallback : content;
+}
+
+/// The server, as seen from the browser. Closed with the scope that owns it.
+final api = Store<PoolApi>.accum((ctx) {
+  final client = PoolApi.connect(
+    base: Uri.parse(_config("pool-api", web.window.location.origin)),
+    buildId: _config("pool-build", "1"),
+  );
+  ctx.on(ctx.dispose, (_) async* {
+    await client.close();
+  });
+  return client;
+}, debugLabel: "api");
+
+/// Who you are, as far as the server is concerned.
+///
+/// There is nothing to sign in to: on first launch the app mints three words
+/// and a token, and thereafter reads them back out of local storage.
+@freezed
+sealed class Identity with _$Identity {
+  /// Asking the server for three words, or reading them off this device.
+  const factory Identity.minting() = Minting;
+
+  const factory Identity.known(Session session) = Known;
+
+  /// The table could not be reached. Recoverable by firing
+  /// [establishIdentity] again, which is the whole of the retry mechanism.
+  const factory Identity.stranded(Object error) = Stranded;
+}
+
+const establishIdentity = Event<void>(debugLabel: "establishIdentity");
+
+const _storage = SessionStorage();
+
+final identity = Store<Identity>.accum((ctx) {
+  ctx.on(
+    establishIdentity,
+    (_) async* {
+      yield const Identity.minting();
+      try {
+        final stored = _storage.load();
+        if (stored != null) {
+          yield Identity.known(stored);
+          return;
+        }
+        final minted = await api(ctx).mint();
+        final session = Session(token: minted.token, publicId: minted.publicId);
+        _storage.save(session);
+        yield Identity.known(session);
+      } on Object catch (error) {
+        yield Identity.stranded(error);
+      }
+    },
+    // One identity at a time: a second tap on "try again" while the first is
+    // still in flight would mint a second player.
+    concurrency: Concurrency.drop,
+  );
+  establishIdentity(ctx);
+  return const Identity.minting();
+}, debugLabel: "identity");
+
+/// The credential, for the stores that talk to the server. Null until an
+/// identity exists, which is the only state in which no request can be made.
+final session = identity.select(
+  (it) => switch (it) {
+    Known(:final session) => session,
+    _ => null,
+  },
+  debugLabel: "session",
+);
+
+/// Your three words. The only part of an identity a screen ever needs, which
+/// is why the session itself never reaches one.
+final myWords = identity.select(
+  (it) => switch (it) {
+    Known(:final session) => session.publicId,
+    _ => "",
+  },
+  debugLabel: "myWords",
+);
+
+/// Where the app is.
+///
+/// Navigation is state like everything else: a screen is opened by yielding a
+/// destination, not by pushing a route out of a callback. That is what lets a
+/// store open a match the moment it creates one, with no context to carry
+/// across an await and nothing to unwind if the widget has gone.
+@freezed
+sealed class Destination with _$Destination {
+  const factory Destination.lobby() = AtLobby;
+
+  const factory Destination.table(String matchId) = AtTable;
+
+  const factory Destination.record() = AtRecord;
+}
+
+const openMatch = Event<String>(debugLabel: "openMatch");
+const openRecord = Event<void>(debugLabel: "openRecord");
+const goBack = Event<void>(debugLabel: "goBack");
+
+final destination = Store<Destination>.accum((ctx) {
+  ctx
+    ..on(openMatch, (matchId) async* {
+      yield Destination.table(matchId);
+    })
+    ..on(openRecord, (_) async* {
+      yield const Destination.record();
+    })
+    ..on(goBack, (_) async* {
+      yield const Destination.lobby();
+    });
+  return const Destination.lobby();
+}, debugLabel: "destination");
+
+/// A key that makes a retry after a dropped mobile connection return the
+/// original result instead of doing the thing twice.
+String idempotencyKey() => DateTime.now().microsecondsSinceEpoch.toString();
+
+/// gRPC failures arrive with a status and a sentence; the sentence is the part
+/// a player can act on.
+String humanise(Object error) {
+  final text = error.toString();
+  final colon = text.lastIndexOf(": ");
+  return colon >= 0 ? text.substring(colon + 2) : text;
+}

@@ -231,14 +231,48 @@ The game does not need bidi:
 ## 11. Frontend architecture
 
 - Flutter + Flame, web target. `caffeine` for state (events, `Store.accum`,
-  `Store.derive`, `Scope`), `pure` for composition and `TaggedRecord`,
-  `ai_dart_linter` enforced clean.
+  `Store.derive`, `Scope`), `freezed` for every data type, `pure` for
+  composition, `ai_dart_linter` enforced clean.
+- **All state and every effect live in stores.** A widget reads
+  `context.state(...)` and fires events; it holds nothing. In particular:
+  - **No `StatefulWidget`.** A resource with a lifetime — the render loop, the
+    audio context, a text controller — is a store that releases it on
+    `ctx.dispose`, not a `State` with a `dispose` override.
+  - **No hand-rolled subscriptions, timers or retry loops.** The server stream
+    is an `await for` inside a handler, cancelled by the scope that owns it.
+    Throttling is `Concurrency.drop`, replacing an in-flight effect is
+    `Concurrency.restart`, and a single-flight action is `drop` — not a `Timer`
+    and a boolean.
+  - **Scopes are the lifetime.** Root holds the client and the identity; a
+    scope forked once an identity exists holds the subscription and everything
+    derived from it; a scope forked per open table holds that table. Leaving a
+    screen disposes its stores, so there is no teardown to forget.
+  - **Laziness is respected rather than defeated.** A store comes into being
+    when something reads it. Nothing is "warmed up": if a store must exist for
+    an event to land, something in its dependency chain reads it, and that
+    dependency is written down rather than implied.
+  - **Navigation is state.** A `Destination` store drives a page-based
+    `Navigator`, so a store can open a screen the moment it has something to
+    show, with no `BuildContext` carried across an await.
 - **The client contains no physics and no rules.** It evaluates motion-segment
   polynomials, integrates cosmetic ball orientation, and renders.
-- **Immutable by default.** Types are `final class`es whose every field is
-  `final`, or records. A state change produces a new value; nothing is updated
-  in place. Advancing playback, rotating a ball, changing an aim — each is a
-  function from a value to a value, which is also what makes them testable
+- **Every data type is a Freezed type.** No hand-rolled data classes: no
+  hand-written `==`, `hashCode`, `toString` or `copyWith`, and no hand-rolled
+  sealed hierarchy where a Freezed union says the same thing. Sum types —
+  identity, destination, the state of a fetch — are unions of factory
+  constructors and are consumed by exhaustive pattern matching, so adding a
+  case is a compile error everywhere it matters rather than a silent fallthrough.
+  Freezed's `copyWith` is what makes a transition a one-liner and is why no
+  model needs a hand-written builder.
+  The generated part files are **not committed**, for the same reason the
+  protobuf bindings are not: generated code in the tree is a second source of
+  truth waiting to drift. `nix run .#codegen` materialises them for editors and
+  the Nix build regenerates them itself.
+  This applies to data. A resource is not data: the API client, the audio
+  context, the render loop and a text controller stay ordinary classes.
+- **Immutable by default.** A state change produces a new value; nothing is
+  updated in place. Advancing playback, rotating a ball, changing an aim — each
+  is a function from a value to a value, which is also what makes them testable
   without a running game.
   Mutable state is permitted only where it names a real resource with a
   lifetime — an audio context, a subscription — or where a framework demands

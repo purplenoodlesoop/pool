@@ -1,0 +1,233 @@
+import "package:caffeine/caffeine.dart";
+import "package:freezed_annotation/freezed_annotation.dart";
+import "package:pool_app/gen/pool/v1/common.pb.dart" as pb;
+import "package:pool_app/gen/pool/v1/lobby.pb.dart" as lobby;
+import "package:pool_app/gen/pool/v1/play.pb.dart" as play;
+import "package:pool_app/state/app.dart";
+import "package:pure/pure.dart";
+
+part "live.freezed.dart";
+
+/// What the server has told us about this player, and the connection that
+/// keeps telling us.
+///
+/// The subscription is the only source of truth for match state: a shot taken
+/// here and a shot taken by an opponent arrive by exactly the same path, so
+/// there is no second code path to keep in step. It lives in a store rather
+/// than a widget because it is a consequence of having an identity, not of
+/// anything being on screen — and because a scope cancels it on disposal
+/// without anybody remembering to.
+@immutable
+final class Live {
+  const Live({
+    required this.online,
+    required this.matches,
+    required this.friends,
+  });
+
+  static const dark = Live(
+    online: false,
+    matches: <pb.MatchView>[],
+    friends: <lobby.Friend>[],
+  );
+
+  /// Whether the subscription is established. Drives the connection dot and
+  /// nothing else: play is unaffected by being offline except that shots
+  /// cannot be sent.
+  final bool online;
+
+  /// Every match, most recently touched first. Match views arrive complete
+  /// rather than as deltas, so applying one is a replacement.
+  final List<pb.MatchView> matches;
+
+  final List<lobby.Friend> friends;
+
+  Live get up => Live(online: true, matches: matches, friends: friends);
+
+  Live get down => Live(online: false, matches: matches, friends: friends);
+
+  Live withMatches(Iterable<pb.MatchView> all) => Live(
+    online: online,
+    matches:
+        (List<pb.MatchView>.of(all)
+              ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs)))
+            .pipe(List<pb.MatchView>.unmodifiable),
+    friends: friends,
+  );
+
+  Live withFriends(Iterable<lobby.Friend> all) => Live(
+    online: online,
+    matches: matches,
+    friends: List<lobby.Friend>.unmodifiable(all),
+  );
+
+  Live withMatch(pb.MatchView one) {
+    final index = matches.indexWhere((m) => m.matchId == one.matchId);
+    return withMatches(
+      index < 0
+          ? <pb.MatchView>[...matches, one]
+          : <pb.MatchView>[
+              ...matches.take(index),
+              one,
+              ...matches.skip(index + 1),
+            ],
+    );
+  }
+
+  pb.MatchView? operator [](String matchId) {
+    for (final match in matches) {
+      if (match.matchId == matchId) {
+        return match;
+      }
+    }
+    return null;
+  }
+}
+
+/// A shot somebody took, paired with the table as it stood when it was struck.
+///
+/// The protocol sends the trajectory and the state it produced; the state it
+/// replaced is what the open table has to keep showing while the balls roll,
+/// and only the store that holds the matches knows it. Pairing them here means
+/// the table cannot be beaten to the answer by its own event queue.
+@freezed
+abstract class ShotArrived with _$ShotArrived {
+  const factory ShotArrived({
+    required play.ShotPlayed shot,
+    required pb.MatchView? before,
+  }) = _ShotArrived;
+}
+
+const shotArrived = Event<ShotArrived>(debugLabel: "shotArrived");
+
+/// The opponent moving their cue. Lossy and cosmetic.
+const presenceObserved = Event<play.Presence>(debugLabel: "presenceObserved");
+
+/// A match learned about other than through the subscription — the one you
+/// just started. The subscription will say the same thing a moment later; this
+/// is only so that the table can be opened without waiting for it.
+const matchNoticed = Event<pb.MatchView>(debugLabel: "matchNoticed");
+
+const _dial = Event<void>(debugLabel: "dial");
+const _redial = Event<void>(debugLabel: "redial");
+
+const _retry = Duration(seconds: 3);
+
+final live = Store<Live>.accum((ctx) {
+  ctx
+    ..on(matchNoticed, (view) async* {
+      yield ctx.current.withMatch(view);
+    })
+    ..on(
+      _redial,
+      (_) async* {
+        await Future<void>.delayed(_retry);
+        _dial(ctx);
+      },
+      // One retry pending at a time, however many ways a connection can fail.
+      concurrency: Concurrency.drop,
+    )
+    ..on(
+      _dial,
+      (_) async* {
+        final me = session(ctx);
+        if (me == null) {
+          return;
+        }
+        final client = api(ctx);
+        try {
+          // What the subscription does not carry: the friends list, and
+          // matches that have already finished.
+          final people = await client.listFriends(me.token);
+          final all = await client.listMatches(me.token, includeFinished: true);
+          yield ctx.current
+              .withFriends(people.friends)
+              .withMatches(all.matches);
+
+          await for (final event in client.subscribe(me.token)) {
+            switch (event.whichEvent()) {
+              case play.SubscribeResponse_Event.matchUpdated:
+                final view = event.matchUpdated;
+                final stranger = ctx.current[view.matchId] == null;
+                yield ctx.current.withMatch(view);
+                // Being challenged is how you learn that somebody exists, and
+                // friendship is mutual — but the list is fetched rather than
+                // pushed, so a new opponent would otherwise not appear until
+                // the next launch.
+                if (stranger) {
+                  final refreshed = await client.listFriends(me.token);
+                  yield ctx.current.withFriends(refreshed.friends);
+                }
+              case play.SubscribeResponse_Event.shotPlayed:
+                final played = event.shotPlayed;
+                shotArrived(
+                  ctx,
+                  ShotArrived(
+                    shot: played,
+                    before: ctx.current[played.matchId],
+                  ),
+                );
+                yield ctx.current.withMatch(played.after);
+              case play.SubscribeResponse_Event.presence:
+                presenceObserved(ctx, event.presence);
+              case play.SubscribeResponse_Event.ready:
+                yield ctx.current.up;
+              case play.SubscribeResponse_Event.notSet:
+                // A keepalive, so intermediaries do not reap a connection
+                // waiting on the opponent's next move.
+                break;
+            }
+          }
+        } on Object catch (_) {
+          // Every failure is the same failure: the stream is gone.
+          // Re-subscribing replays current state, so there is nothing to
+          // reconcile and no missed-event window to worry about.
+        }
+        yield ctx.current.down;
+        _redial(ctx);
+      },
+      // One connection at a time. Re-dialling replaces the one in flight, and
+      // the scope cancels it outright when the identity goes away.
+      concurrency: Concurrency.restart,
+    )
+    // A new identity is a new everything.
+    ..on(session, (_) async* {
+      _dial(ctx);
+    });
+  _dial(ctx);
+  return Live.dark;
+}, debugLabel: "live");
+
+final matches = live.select((it) => it.matches, debugLabel: "matches");
+
+final friends = live.select((it) => it.friends, debugLabel: "friends");
+
+final online = live.select((it) => it.online, debugLabel: "online");
+
+/// Matches still being played, most recently touched first.
+final playing = Store<List<pb.MatchView>>.derive(
+  (source) => matches(source)
+      .where(
+        (m) =>
+            m.phase != pb.MatchPhase.MATCH_PHASE_FINISHED &&
+            m.phase != pb.MatchPhase.MATCH_PHASE_DISMISSED,
+      )
+      .pipe(List<pb.MatchView>.unmodifiable),
+  debugLabel: "playing",
+);
+
+/// Matches waiting on this player. The count the lobby leads with, because it
+/// is the only thing a player actually needs to know on opening the app.
+final yourTurn = Store<List<pb.MatchView>>.derive((source) {
+  final me = myWords(source);
+  return playing(
+    source,
+  ).where((m) => m.turn == me).pipe(List<pb.MatchView>.unmodifiable);
+}, debugLabel: "yourTurn");
+
+final theirTurn = Store<List<pb.MatchView>>.derive((source) {
+  final me = myWords(source);
+  return playing(
+    source,
+  ).where((m) => m.turn != me).pipe(List<pb.MatchView>.unmodifiable);
+}, debugLabel: "theirTurn");

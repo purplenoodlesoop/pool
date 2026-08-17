@@ -37,7 +37,7 @@ class PoolGame extends FlameGame {
   /// A shot in flight. Immutable; each frame swaps in the next position.
   Playback? _playback;
 
-  var _aim = const Aim.initial();
+  var _aim = const Aim();
   var _aiming = false;
   var _yourTurn = false;
   play.Presence? presence;
@@ -286,8 +286,7 @@ class PoolGame extends FlameGame {
   void _paintBall(Canvas canvas, TableProjection p, int id, ui.Offset world) {
     final centre = p.toScreen(world.dx, world.dy);
     final r = p.metres(TableGeometry.ballRadius);
-    final orientation =
-        _playback?.orientationOf(id) ?? const BallRotation.identity();
+    final orientation = _playback?.orientationOf(id) ?? const BallRotation();
 
     // Contact shadow, offset away from the light and softened.
     canvas.drawOval(

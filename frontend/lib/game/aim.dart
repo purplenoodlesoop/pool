@@ -1,43 +1,47 @@
 import "dart:math" as math;
 import "dart:ui" show Offset;
 
+import "package:freezed_annotation/freezed_annotation.dart";
 import "package:pool_app/game/table_geometry.dart";
+
+part "aim.freezed.dart";
 
 /// How the player has the shot lined up.
 ///
 /// A value, replaced wholesale as the player drags. Power and spin are
 /// normalised exactly as the protocol expects them, so nothing has to be
 /// rescaled on the way out.
-final class Aim {
-  const Aim({required this.angle, required this.power, required this.spin});
+@freezed
+abstract class Aim with _$Aim {
+  const Aim._();
 
-  const Aim.initial() : angle = math.pi / 2, power = 0.55, spin = Offset.zero;
+  /// The defaults are the shot a player is offered before touching anything:
+  /// straight up the table at a little over half power, struck in the centre.
+  const factory Aim({
+    /// Radians, measured from the +x axis, in table space.
+    @Default(math.pi / 2) double angle,
 
-  /// Radians, measured from the +x axis, in table space.
-  final double angle;
+    /// 0..1, scaled to the maximum cue speed by the server.
+    @Default(0.55) double power,
 
-  /// 0..1, scaled to the maximum cue speed by the server.
-  final double power;
-
-  /// Contact point on the cue ball's face in units of the radius: x is side
-  /// spin, y is follow when positive and draw when negative. Clamped to the
-  /// miscue limit by the server, and to the same limit here so the puck
-  /// cannot be dragged somewhere the shot will not honour.
-  final Offset spin;
+    /// Contact point on the cue ball's face in units of the radius: x is side
+    /// spin, y is follow when positive and draw when negative. Clamped to the
+    /// miscue limit by the server, and to the same limit here so the puck
+    /// cannot be dragged somewhere the shot will not honour.
+    @Default(Offset.zero) Offset spin,
+  }) = _Aim;
 
   static const miscueLimit = 0.5;
 
-  Aim withAngle(double next) => Aim(angle: next, power: power, spin: spin);
+  Aim withAngle(double next) => copyWith(angle: next);
 
-  Aim withPower(double next) =>
-      Aim(angle: angle, power: next.clamp(0.0, 1.0), spin: spin);
+  Aim withPower(double next) => copyWith(power: next.clamp(0.0, 1.0));
 
   Aim withSpin(Offset next) {
     final magnitude = next.distance;
-    final limited = magnitude <= miscueLimit
-        ? next
-        : next * (miscueLimit / magnitude);
-    return Aim(angle: angle, power: power, spin: limited);
+    return copyWith(
+      spin: magnitude <= miscueLimit ? next : next * (miscueLimit / magnitude),
+    );
   }
 
   Offset get direction => Offset(math.cos(angle), math.sin(angle));
@@ -50,23 +54,20 @@ final class Aim {
 /// complete predicted path would be playing the game for the player — and it
 /// would frequently be a lie, since the server's cushions and throw are not
 /// modelled here at all.
-final class AimPreview {
-  const AimPreview({
-    required this.contact,
-    required this.target,
-    required this.objectDirection,
-  });
+@freezed
+abstract class AimPreview with _$AimPreview {
+  const factory AimPreview({
+    /// Where the cue ball's centre is at the moment of contact.
+    required Offset contact,
 
-  /// Where the cue ball's centre is at the moment of contact.
-  final Offset contact;
+    /// The ball that would be struck, if any; null when the cue ball reaches
+    /// a cushion first.
+    required int? target,
 
-  /// The ball that would be struck, if any; null when the cue ball reaches a
-  /// cushion first.
-  final int? target;
-
-  /// Unit vector along which the struck ball departs, along the line of
-  /// centres. Null when nothing is struck.
-  final Offset? objectDirection;
+    /// Unit vector along which the struck ball departs, along the line of
+    /// centres. Null when nothing is struck.
+    required Offset? objectDirection,
+  }) = _AimPreview;
 }
 
 /// Cast the cue ball along the aim line and report the first thing it meets.

@@ -8,6 +8,11 @@ result-*
 # matched a top-level directory, so the Haskell bindings were being committed.
 gen/
 
+# Freezed models, generated beside their source by `nix run .#codegen` and by
+# the Nix build itself. Same reasoning as the protobuf bindings: generated code
+# in the tree is a second source of truth waiting to drift.
+*.freezed.dart
+
 # Haskell
 dist-newstyle/
 .ghc.environment.*

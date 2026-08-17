@@ -1,5 +1,9 @@
 import "dart:ui" show Offset, Rect;
 
+import "package:freezed_annotation/freezed_annotation.dart";
+
+part "table_geometry.freezed.dart";
+
 /// Table geometry, in metres, mirroring the server's `Pool.Table`.
 ///
 /// These are normative in SPEC.md section 6 and the two sides must agree: the
@@ -45,14 +49,17 @@ final class TableGeometry {
 /// The table always fits the available box with its aspect ratio intact, so
 /// the same projection serves rendering and hit-testing; aiming would drift
 /// from the felt if the two computed it differently.
-final class TableProjection {
-  TableProjection({required this.origin, required this.scale});
+@freezed
+abstract class TableProjection with _$TableProjection {
+  const TableProjection._();
 
-  /// Screen position of the table's (0, 0) corner.
-  final Offset origin;
+  const factory TableProjection({
+    /// Screen position of the table's (0, 0) corner.
+    required Offset origin,
 
-  /// Pixels per metre.
-  final double scale;
+    /// Pixels per metre.
+    required double scale,
+  }) = _TableProjection;
 
   /// Fit the table into [box], leaving room for the rails.
   factory TableProjection.fit(Rect box, {required double railMetres}) {

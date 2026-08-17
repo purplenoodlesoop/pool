@@ -1,24 +1,17 @@
-import "package:meta/meta.dart";
+import "package:freezed_annotation/freezed_annotation.dart";
 import "package:web/web.dart" as web;
+
+part "session.freezed.dart";
 
 /// Who you are, as far as the server is concerned.
 ///
 /// The token is the only credential in the system and is never displayed
 /// except through the device-transfer code. The three words are the public
 /// half: safe to share, and what somebody types to start a match with you.
-@immutable
-final class Session {
-  const Session({required this.token, required this.publicId});
-
-  final String token;
-  final String publicId;
-
-  @override
-  bool operator ==(Object other) =>
-      other is Session && other.token == token && other.publicId == publicId;
-
-  @override
-  int get hashCode => Object.hash(token, publicId);
+@freezed
+abstract class Session with _$Session {
+  const factory Session({required String token, required String publicId}) =
+      _Session;
 }
 
 /// Where the credential lives on this device.

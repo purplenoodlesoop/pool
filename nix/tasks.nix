@@ -16,6 +16,12 @@
         cp -r "$hs"/. "$root/backend/pool-server/gen/"
         cp -r "$dart"/. "$root/frontend/lib/gen/"
         chmod -R u+w "$root/backend/pool-server/gen" "$root/frontend/lib/gen"
+        # Freezed writes a part file next to each model, so this has to happen
+        # in the tree rather than in a store path. The protobuf bindings above
+        # must already be there: the models refer to them.
+        cd "$root/frontend"
+        ${pkgs.flutter}/bin/flutter pub get >/dev/null
+        ${pkgs.flutter}/bin/dart run build_runner build
         echo "generated code materialised (not committed — see .gitignore)"
       '';
     };

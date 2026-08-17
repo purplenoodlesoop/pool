@@ -1,7 +1,10 @@
 import "dart:math" as math;
 import "dart:ui" show Offset;
 
+import "package:freezed_annotation/freezed_annotation.dart";
 import "package:pool_app/gen/pool/v1/common.pb.dart" as pb;
+
+part "playback.freezed.dart";
 
 /// Replaying a shot from its analytic segments.
 ///
@@ -19,19 +22,22 @@ import "package:pool_app/gen/pool/v1/common.pb.dart" as pb;
 /// value, and advancing the clock is a function from one position to the
 /// next, which is what lets the whole of playback be exercised without a
 /// running game.
-final class Trajectory {
-  const Trajectory._({
-    required this.tracks,
-    required this.events,
-    required this.duration,
-  });
+@freezed
+abstract class Trajectory with _$Trajectory {
+  const Trajectory._();
+
+  const factory Trajectory({
+    required Map<int, List<pb.Segment>> tracks,
+    required List<pb.Event> events,
+    required double duration,
+  }) = _Trajectory;
 
   factory Trajectory.fromResult(pb.ShotResult result) {
     final tracks = <int, List<pb.Segment>>{};
     for (final segment in result.segments) {
       tracks.putIfAbsent(segment.ball, () => <pb.Segment>[]).add(segment);
     }
-    return Trajectory._(
+    return Trajectory(
       tracks: Map<int, List<pb.Segment>>.unmodifiable(<int, List<pb.Segment>>{
         for (final MapEntry<int, List<pb.Segment>> entry in tracks.entries)
           entry.key: List<pb.Segment>.unmodifiable(
@@ -44,10 +50,6 @@ final class Trajectory {
       duration: result.duration,
     );
   }
-
-  final Map<int, List<pb.Segment>> tracks;
-  final List<pb.Event> events;
-  final double duration;
 
   Iterable<int> get balls => tracks.keys;
 
@@ -118,10 +120,16 @@ final class Trajectory {
 /// Only ever used to decide where the stripe and the number have got to, so it
 /// is stepped per frame and renormalised rather than solved exactly. Rotating
 /// returns a new value; nothing is turned in place.
-extension type const BallRotation._(
-  (double w, double x, double y, double z) _q
-) {
-  const BallRotation.identity() : _q = (1, 0, 0, 0);
+@freezed
+abstract class BallRotation with _$BallRotation {
+  const BallRotation._();
+
+  const factory BallRotation({
+    @Default(1.0) double w,
+    @Default(0.0) double x,
+    @Default(0.0) double y,
+    @Default(0.0) double z,
+  }) = _BallRotation;
 
   /// One step of `q' = q + 0.5 * omega * q * dt`, renormalised.
   BallRotation stepped({
@@ -130,16 +138,15 @@ extension type const BallRotation._(
     required double wz,
     required double dt,
   }) {
-    final (double w, double x, double y, double z) = _q;
     final nw = w + 0.5 * dt * -(wx * x + wy * y + wz * z);
     final nx = x + 0.5 * dt * (wx * w + wy * z - wz * y);
     final ny = y + 0.5 * dt * (wy * w + wz * x - wx * z);
     final nz = z + 0.5 * dt * (wz * w + wx * y - wy * x);
     final norm = math.sqrt(nw * nw + nx * nx + ny * ny + nz * nz);
     if (norm == 0) {
-      return const BallRotation.identity();
+      return const BallRotation();
     }
-    return BallRotation._((nw / norm, nx / norm, ny / norm, nz / norm));
+    return BallRotation(w: nw / norm, x: nx / norm, y: ny / norm, z: nz / norm);
   }
 
   /// Rotate a point on the ball's surface into world space.
@@ -148,7 +155,6 @@ extension type const BallRotation._(
   /// feature has turned to the far side of the ball, and x and y place it on
   /// the visible disc.
   ({double x, double y, double z}) rotate(double vx, double vy, double vz) {
-    final (double w, double x, double y, double z) = _q;
     final tx = 2 * (y * vz - z * vy);
     final ty = 2 * (z * vx - x * vz);
     final tz = 2 * (x * vy - y * vx);
@@ -162,31 +168,28 @@ extension type const BallRotation._(
 
 /// A position within a trajectory: the clock, and how far each ball has
 /// turned. Advancing produces a new one.
-final class Playback {
-  const Playback._({
-    required this.trajectory,
-    required this.elapsed,
-    required this.orientations,
-    required this.eventCursor,
-  });
+@freezed
+abstract class Playback with _$Playback {
+  const Playback._();
 
-  factory Playback.start(Trajectory trajectory) => Playback._(
+  const factory Playback({
+    required Trajectory trajectory,
+    required double elapsed,
+    required Map<int, BallRotation> orientations,
+
+    /// How many events have already been handed to the caller. Kept so that
+    /// advancing stays a pure function of the previous position.
+    required int eventCursor,
+  }) = _Playback;
+
+  factory Playback.start(Trajectory trajectory) => Playback(
     trajectory: trajectory,
     elapsed: 0,
     orientations: Map<int, BallRotation>.unmodifiable(<int, BallRotation>{
-      for (final int ball in trajectory.balls)
-        ball: const BallRotation.identity(),
+      for (final int ball in trajectory.balls) ball: const BallRotation(),
     }),
     eventCursor: 0,
   );
-
-  final Trajectory trajectory;
-  final double elapsed;
-  final Map<int, BallRotation> orientations;
-
-  /// How many events have already been handed to the caller. Kept so that
-  /// advancing stays a pure function of the previous position.
-  final int eventCursor;
 
   bool get finished => elapsed >= trajectory.duration;
 
@@ -217,8 +220,7 @@ final class Playback {
     }
 
     return (
-      next: Playback._(
-        trajectory: trajectory,
+      next: copyWith(
         elapsed: now,
         orientations: Map<int, BallRotation>.unmodifiable(turned),
         eventCursor: cursor,
@@ -232,5 +234,5 @@ final class Playback {
   bool isPocketed(int ball) => trajectory.isPocketedAt(ball, elapsed);
 
   BallRotation orientationOf(int ball) =>
-      orientations[ball] ?? const BallRotation.identity();
+      orientations[ball] ?? const BallRotation();
 }
