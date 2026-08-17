@@ -36,6 +36,24 @@ void main() {
   );
 }
 
+/// Read every store once, so that its handlers are registered.
+///
+/// An accumulating store builds itself — and subscribes to its events — the
+/// first time it is read. Anything fired before that is simply dropped, which
+/// is silent and looks exactly like a stale server: the identity arrives, the
+/// store never hears about it, and every derived value stays empty. Warming
+/// the scope up front removes the ordering hazard entirely.
+Scope _warmed(Scope scope) {
+  scope
+    ..read(session)
+    ..read(matches)
+    ..read(friends)
+    ..read(connected)
+    ..read(liveMatches)
+    ..read(yourTurn);
+  return scope;
+}
+
 class PoolApp extends StatelessWidget {
   const PoolApp({required this.api, super.key});
 
@@ -43,7 +61,7 @@ class PoolApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Caffeine(
-    scopeFactory: (_) => Scope(),
+    scopeFactory: (_) => _warmed(Scope()),
     child: MaterialApp(
       title: "pool",
       debugShowCheckedModeBanner: false,

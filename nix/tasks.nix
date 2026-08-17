@@ -64,7 +64,7 @@
         set -euo pipefail
         root="$(git rev-parse --show-toplevel)"
         cd "$root/frontend"
-        api="''${POOL_API:-https://the tailnet node}"
+        api="''${POOL_API:-http://localhost:8080}"
         echo "frontend on http://localhost:5123, talking to $api"
         # The API address is a page-level setting rather than a compile-time
         # constant, so it is patched into the served index.html.
