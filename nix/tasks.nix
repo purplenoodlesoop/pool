@@ -94,6 +94,8 @@
         switch="sudo nix flake update pool --flake $flake && \
           sudo nixos-rebuild switch --flake $flake"
         if [ -n "''${POOL_HOST:-}" ]; then
+          # Expanding on this side is the point: the host is told what to run.
+          # shellcheck disable=SC2029
           ssh "$POOL_HOST" "$switch"
         else
           eval "$switch"
