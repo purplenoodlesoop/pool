@@ -1,8 +1,8 @@
 # pool — specification
 
 Multiplayer 8-ball pool. Haskell backend, Flutter+Flame frontend, gRPC transport,
-SQLite, deployed to its host. This document is the source of truth: if the code
-disagrees with it, the code is wrong.
+SQLite. This document is the source of truth: if the code disagrees with it,
+the code is wrong.
 
 ## 0. Non-negotiables
 
@@ -39,6 +39,9 @@ in a desktop browser. No accounts, no usernames, no passwords.
 ## 3. Friends and match creation
 
 - Server-side friend list keyed to the player. Add by entering a public ID.
+- **Friendship is mutual.** Being challenged is how you learn somebody
+  exists, so a match links both directions; a one-sided list would leave the
+  challenged player unable to challenge back.
 - Starting a match requires no acceptance. It appears in the opponent's match
   list immediately; they may **dismiss** it before their first shot.
 - Unlimited simultaneous matches, including many against the same opponent.
@@ -75,6 +78,10 @@ Classic WPA rules, with exactly these resolutions:
 - Loss conditions: potting the 8 early, potting the 8 in an uncalled pocket,
   scratching while potting the 8, knocking the 8 off the table.
 - **No push-out. No three-foul rule.**
+- **Racked balls touch.** Spacing them by even a tenth of a millimetre stops
+  the impulse propagating through the pack as a shock: the front ball takes
+  nearly everything and leaves, and the rest barely stir. A break that looks
+  weak is almost always a gapped rack.
 - Rack: standard triangle, 8 in the centre, one solid and one stripe in the back
   corners, remaining positions randomised from a server-generated seed stored on
   the match so any rack is exactly reproducible.
@@ -163,6 +170,11 @@ binary. No Envoy, no `grpcwebproxy`, no C core.**
   specified: identical length-prefixed framing, content type
   `application/grpc-web+proto`, trailers emitted in-band as a final frame flagged
   `0x80`, plus CORS. It shares the same handlers and the same codecs.
+- **Routes are derived from the schema, never written down.** A method's path
+  is `\<package>.\<Service>/\<Method>`, and every one of those three parts is
+  already carried by the generated code's type families. The router reads them
+  from there, so a renamed method is a type error rather than a 404 discovered
+  in a browser. No string literal in the server names an RPC.
 - **Binary gRPC-Web, never base64 `-text`.** If `package:grpc`'s stock web
   transport cannot be pointed at a fetch/`ReadableStream` implementation, we
   write that transport. The 33% base64 tax is not acceptable.
@@ -194,8 +206,9 @@ The game does not need bidi:
 - **Three services**: `Identity`, `Lobby`, `Play`.
 - Haskell code generated with `proto-lens` (grapesy's native path); Dart with
   `protoc_plugin`. Both run inside Nix from the same directory, in parallel.
-- **Generated code is never committed.** `nix run .#codegen` materialises it into
-  the tree for the IDE and analyser.
+- **Protobuf bindings are never committed.** `nix run .#codegen` materialises
+  them into the tree for the IDE and analyser. (Freezed's part files are the one
+  exception, for the reason given in §11 — the sandbox cannot produce them.)
 - `buf lint`, `buf format` and `buf breaking` run in `nix flake check`.
 - Style: enums carry `_UNSPECIFIED = 0`, `optional` only where absence is
   meaningful, snake_case fields, `float` on the wire (sub-micron over a 2540 mm
@@ -332,18 +345,24 @@ Everything is retained forever.
 
 - `core-flake`'s `lib.evalFlake` with the `tasks` module. Every operation is a
   declared task.
-- Haskell via `haskellPackages.callCabal2nix`, IFD opted in through `nixConfig`,
-  
-- Flutter via `buildFlutterApplication` with `targetFlutterPlatform = "web"` and a
-  committed `pubspec.lock`. **`fvm` is not in the build path** — it fetches an SDK
-  at runtime and cannot work in a sandboxed derivation. It may appear in the dev
-  shell for editor parity only.
+- **No import-from-derivation, anywhere.** Haskell packages are explicit
+  `mkDerivation` calls rather than `callCabal2nix`, and the Dart lockfile is
+  committed in a pre-converted JSON form. This is not fastidiousness: a single
+  IFD makes the whole flake unevaluable from a machine that cannot build the
+  derivation it wants to import, which is every evaluation from macOS of a
+  Linux-only package. One IFD anywhere costs evaluation everywhere.
+- Flutter via `buildFlutterApplication` with `targetFlutterPlatform = "web"`.
+  **`fvm` is not in the build path** — it fetches an SDK at runtime and cannot
+  work in a sandboxed derivation. It may appear in the dev shell for editor
+  parity only.
 - The repo exposes `nixosModules.default` and is consumed as a flake input by
   the host's system configuration.
+- **Licence: MIT**, one file at the root, matching what both cabal files already
+  declare.
 
 ## 14. Testing
 
-`nix flake check` runs all of it.
+`nix flake check` runs all of it, and CI runs exactly that — see §15.
 
 - **Hedgehog properties on the physics**: determinism under identical inputs,
   monotonically decreasing energy, no ball ever leaves the table or overlaps
@@ -359,23 +378,34 @@ Everything is retained forever.
 
 ## 15. Deployment
 
-Laptop is aarch64-darwin, the host is x86_64-linux, so the server is built on the
-host: `nixos-rebuild switch --flake … --target-host "$POOL_HOST" --build-host "$POOL_HOST"`.
+**Everything that deploys is a Nix task. CI only calls it.** A workflow that
+grows logic is a second build system that nobody tests; the workflows here
+install Nix, run one task, and end. Anything worth doing in a deploy is
+therefore also runnable by hand, identically, from a laptop.
 
-**Phase 1 — playable, no Cloudflare credentials required.**
-Backend deployed to its host, exposed on the tailnet through `tsnsrv` at
-`the tailnet node`. Frontend runs locally via `nix run .#dev-web`
-against it. Both machines are already on the tailnet.
+The API is exposed through a **Cloudflare tunnel**: the host has no public IPv4
+and no open ports, and a tunnel gives TLS, DNS and IPv4 reachability without
+either. It carries HTTPS and nothing else — no gRPC translation happens in it,
+which is what keeps §0's second non-negotiable intact. A reverse proxy in front
+of the binary would add a component that solves none of the problems this
+deployment actually has.
 
-**Phase 2 — public.**
-`cloudflared` tunnel → `api.pool.yakov.codes`; Cloudflare Pages →
-`pool.yakov.codes`; cross-origin, so CORS is served by the Haskell binary. The
-NixOS module ships this path **written but disabled behind an option** in phase 1,
-so enabling it is a flag flip, not a rewrite. Secrets follow the existing
-`EnvironmentFile` convention: root-only, outside the repo.
+- **API** — `cloudflared` on the host, routed to the binary on loopback. The
+  tunnel credential is a root-only file placed on the host out of band; it is
+  never in this repo, never in the Nix store, and never in a workflow log.
+- **Frontend** — the `pool-web` bundle on Cloudflare Pages, which is a CDN and
+  costs the host nothing per visitor.
+- Frontend and API are **different origins**, so CORS is served by the Haskell
+  binary and the API origin is baked into the bundle at build time.
 
-CI is GitHub Actions on x86_64-linux running `nix flake check`, and in phase 2
-deploying the web bundle to Pages.
+### 15.1 Build identity
+
+The build id is not decorative: it is what lets a service worker that outlived
+a deploy be told to update rather than silently misread a changed message (§9).
+So it is derived from the commit being deployed, stamped into the bundle at
+build time and passed to the server as `--build-id`, and `--min-client-build`
+is raised in the same deploy. A deploy that forgets to move it leaves stale
+clients believing they are current.
 
 ## 16. Out of scope
 

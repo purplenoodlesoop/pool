@@ -5,10 +5,9 @@
 # already follow.
 #
 # The binary serves gRPC-Web itself, so there is no proxy to configure and
-# nothing else to run. Phase one exposes it on the tailnet through tsnsrv and
-# needs no Cloudflare credentials at all; the public path — a cloudflared
-# tunnel to api.pool.yakov.codes — is written here but disabled, so turning it
-# on later is a flag rather than a rewrite.
+# nothing else to run beside it. Public exposure is a Cloudflare tunnel: the
+# host needs no open ports and no public IPv4, and the tunnel carries HTTPS
+# only — no gRPC translation happens anywhere in the path.
 {
   config,
   lib,
@@ -51,7 +50,7 @@ in
     allowedOrigins = mkOption {
       type = types.listOf types.str;
       default = [ ];
-      example = [ "https://pool.yakov.codes" ];
+      example = [ "https://pool.example.org" ];
       description = ''
         Origins permitted by CORS. The frontend is served from a different
         origin than the API, so this must name it explicitly.
@@ -74,9 +73,7 @@ in
     };
 
     tailnet = {
-      enable = mkEnableOption "exposing the API on the tailnet via tsnsrv" // {
-        default = true;
-      };
+      enable = mkEnableOption "also exposing the API on a tailnet via tsnsrv";
 
       name = mkOption {
         type = types.str;
@@ -86,29 +83,19 @@ in
     };
 
     public = {
-      enable = mkEnableOption ''
-        the public Cloudflare tunnel. Phase two: needs a tunnel credential
-        file on the host, outside this repo
-      '';
+      enable = mkEnableOption "the public Cloudflare tunnel";
 
-      hostname = mkOption {
-        type = types.str;
-        default = "api.pool.yakov.codes";
-        description = "Public hostname the tunnel routes to this service.";
-      };
-
-      tunnelId = mkOption {
-        type = types.str;
-        default = "";
-        description = "Cloudflare tunnel UUID.";
-      };
-
-      credentialsFile = mkOption {
+      tokenFile = mkOption {
         type = types.path;
-        default = "/var/lib/pool/cloudflared.json";
+        example = "/etc/pool/tunnel-token";
         description = ''
-          Tunnel credentials: root-only and outside the repo, following the
-          convention the other services on this host use for secrets.
+          File holding the tunnel token, readable only by root. A path rather
+          than the token itself, deliberately: anything written into this
+          option would be world-readable in the Nix store and would reach the
+          repository through the host configuration that sets it.
+
+          The tunnel's routing lives in Cloudflare rather than here, so this
+          file is the whole of the secret material on the host.
         '';
       };
     };
@@ -162,12 +149,33 @@ in
       ${cfg.tailnet.name}.toURL = "http://127.0.0.1:${toString cfg.port}";
     };
 
-    services.cloudflared = mkIf cfg.public.enable {
-      enable = true;
-      tunnels.${cfg.public.tunnelId} = {
-        credentialsFile = cfg.public.credentialsFile;
-        ingress.${cfg.public.hostname} = "http://127.0.0.1:${toString cfg.port}";
-        default = "http_status:404";
+    # Run cloudflared straight from the token: a token-based tunnel takes its
+    # ingress rules from Cloudflare, so there is no second copy of the routing
+    # to keep in step with the dashboard.
+    systemd.services.pool-tunnel = mkIf cfg.public.enable {
+      description = "pool — Cloudflare tunnel";
+      wantedBy = [ "multi-user.target" ];
+      after = [
+        "network-online.target"
+        "pool.service"
+      ];
+      wants = [ "network-online.target" ];
+
+      serviceConfig = {
+        ExecStart = "${lib.getExe pkgs.cloudflared} tunnel --no-autoupdate run";
+        # The token is read by systemd as root and handed to the process as an
+        # environment variable, so it never appears in the unit file, the Nix
+        # store, or a process argument list.
+        EnvironmentFile = cfg.public.tokenFile;
+        Restart = "always";
+        RestartSec = 5;
+
+        DynamicUser = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        NoNewPrivileges = true;
       };
     };
   };

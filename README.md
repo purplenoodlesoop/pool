@@ -12,15 +12,22 @@ toolchain.
 
 ```
 nix run .#physics     # build and test the simulator (works on macOS)
-nix run .#codegen     # materialise generated protobuf code for editors
-nix run .#dev-web     # run the frontend locally against the deployed server
+nix run .#codegen     # materialise generated protobuf and model code
+nix run .#dev-web     # run the frontend locally against an API
 nix run .#fmt         # format Nix, Haskell, Dart and protobuf
 nix run .#lock-web    # refresh the Dart lockfile after changing dependencies
-nix run .#deploy      # build and switch the server on its host
+nix run .#deploy-web  # publish the web bundle to Cloudflare Pages
+nix run .#deploy-api  # switch the server on its host
 ```
 
-`dev-web` points at `http://localhost:8080` over the tailnet by default. Override
-with `POOL_API=... nix run .#dev-web`.
+Point the dev frontend wherever the API is:
+
+```
+POOL_API=https://api.example.org nix run .#dev-web
+```
+
+The deploy tasks are what CI runs; there is no logic in the workflows beyond
+installing Nix and calling one of these.
 
 ## Layout
 
@@ -30,7 +37,7 @@ with `POOL_API=... nix run .#dev-web`.
 | `backend/pool-core` | the simulator and rules engine — pure, total, `base` only |
 | `backend/pool-server` | storage, handlers, and gRPC-Web served natively |
 | `frontend/` | Flutter + Flame client |
-| `nixos/module.nix` | the NixOS service, consumed by `nixos-config` |
+| `nixos/module.nix` | the NixOS service, consumed as a flake input |
 
 ## Two things worth knowing before reading the code
 
@@ -58,11 +65,5 @@ Not yet done:
 - **Replay.** The shot log is stored and `Lobby.GetReplay` returns it, but
   stepping through a match needs the server to re-simulate a given shot, which
   is one more RPC and a screen.
-- **The public deployment.** Phase two — the cloudflared tunnel to
-  `api.pool.yakov.codes` and Cloudflare Pages — is written into the NixOS
-  module but disabled, pending credentials.
-- **The tailnet hostname.** `pool-api` cannot register because the tsnsrv auth
-  key at `the tsnsrv key file` expired (Tailscale caps them at 90 days).
-  Existing tsnsrv services are unaffected — they hold their own state — but a
-  new one needs a fresh key. Until then the API is reached directly at
-  `http://localhost:8080` over the tailnet.
+- **A frontend test suite.** The pure parts — playback, the trajectory
+  evaluator, the stores — would test cleanly; none of it is pinned yet.

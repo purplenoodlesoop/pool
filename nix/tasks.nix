@@ -82,13 +82,48 @@
       '';
     };
 
-    deploy = {
-      description = "Build and switch the server on its host";
+    deploy-api = {
+      description = "Switch the server on its host";
       body = ''
         set -euo pipefail
-        # Built on the host: this machine may be aarch64-darwin, which cannot
-        # produce an x86_64-linux closure.
-        ssh "$POOL_HOST" "sudo nixos-rebuild switch --flake /etc/nixos"
+        host="''${POOL_HOST:?set POOL_HOST to the ssh destination}"
+        flake="''${POOL_HOST_FLAKE:-/etc/nixos}"
+        # Built on the host rather than here: this machine may be
+        # aarch64-darwin, which cannot produce an x86_64-linux closure. The
+        # host pulls the new revision itself, so nothing is copied over the
+        # wire but the instruction.
+        ssh "$host" "sudo nix flake update pool --flake $flake && \
+          sudo nixos-rebuild switch --flake $flake"
+      '';
+    };
+
+    deploy-web = {
+      description = "Publish the web bundle to Cloudflare Pages";
+      body = ''
+        set -euo pipefail
+        : "''${CLOUDFLARE_API_TOKEN:?}" "''${CLOUDFLARE_ACCOUNT_ID:?}"
+        project="''${POOL_PAGES_PROJECT:-pool}"
+        api="''${POOL_API:?set POOL_API to the public API origin}"
+        build="''${POOL_BUILD_ID:-$(git rev-parse --short HEAD)}"
+
+        root="$(git rev-parse --show-toplevel)"
+        out="$(nix build --no-link --print-out-paths "$root#pool-web")"
+
+        # The bundle is a store path, so it is copied out before the two
+        # runtime settings are stamped into it: which API to talk to, and which
+        # build this is. Both are read from the page at startup precisely so
+        # that one build can serve any environment.
+        staged="$(mktemp -d)"
+        trap 'rm -rf "$staged"' EXIT
+        cp -r "$out"/. "$staged/"
+        chmod -R u+w "$staged"
+        ${pkgs.gnused}/bin/sed -i \
+          -e "s|<meta name=\"pool-api\" content=\"[^\"]*\">|<meta name=\"pool-api\" content=\"$api\">|" \
+          -e "s|<meta name=\"pool-build\" content=\"[^\"]*\">|<meta name=\"pool-build\" content=\"$build\">|" \
+          "$staged/index.html"
+
+        ${pkgs.wrangler}/bin/wrangler pages deploy \
+          "$staged" --project-name "$project" --branch main --commit-dirty=true
       '';
     };
   };
