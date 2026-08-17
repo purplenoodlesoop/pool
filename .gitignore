@@ -21,6 +21,7 @@ build/
 .flutter-plugins-dependencies
 frontend/web/flutter_service_worker.js
 
-# Editors / OS
+# Editors / OS / tooling
 .DS_Store
 *.swp
+.playwright-mcp/

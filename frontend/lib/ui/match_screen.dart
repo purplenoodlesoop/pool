@@ -50,6 +50,14 @@ class _MatchScreenState extends State<MatchScreen> {
   Timer? _presenceThrottle;
   var _wired = false;
 
+  /// The table as it stood when the shot now playing was struck. Null when
+  /// nothing is rolling, and then the live state is shown as it arrives.
+  pb.MatchView? _frozen;
+
+  /// What the last build put on screen, which is what gets frozen when a shot
+  /// arrives.
+  pb.MatchView? _shown;
+
   /// Audio cannot start outside a gesture, so the context is built on the
   /// first touch and held from then on.
   Synth? _synth;
@@ -72,6 +80,17 @@ class _MatchScreenState extends State<MatchScreen> {
         return;
       }
       _game.playShot(event.result);
+      // The event also carries the state the shot produced, and the store has
+      // already taken it — the lobby needs it whether or not this screen is
+      // watching. So hold what was on the table when the shot was struck until
+      // the balls have stopped, or the screen announces the result over the
+      // top of the animation: the opponent would read "your shot" while the
+      // pack is still spreading. Freeze only when there is something to watch,
+      // so a shot with nothing in it cannot leave the screen holding a state
+      // that never lifts.
+      if (_game.isAnimating) {
+        setState(() => _frozen ??= _shown);
+      }
     });
     _presence = scope.listen(presenceObserved, (event) {
       if (event.matchId != widget.matchId) {
@@ -97,9 +116,10 @@ class _MatchScreenState extends State<MatchScreen> {
     events.forEach(synth.play);
   }
 
+  /// The balls have stopped, so the outcome can be shown.
   void _onShotFinished() {
     if (mounted) {
-      setState(() {});
+      setState(() => _frozen = null);
     }
   }
 
@@ -285,14 +305,17 @@ class _MatchScreenState extends State<MatchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final match = _match(context);
-    if (match == null) {
+    final live = _match(context);
+    if (live == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
+    _shown = live;
+    final match = _frozen ?? live;
+    final rolling = _game.isAnimating;
     final yours = match.turn == widget.session.publicId;
     final over = match.phase == pb.MatchPhase.MATCH_PHASE_FINISHED;
-    final canPlace = match.ballInHand && yours && !over;
-    _playable = yours && !over;
+    final canPlace = match.ballInHand && yours && !over && !rolling;
+    _playable = yours && !over && !rolling;
 
     _game
       ..showMatch(match, yourTurn: yours)
@@ -323,6 +346,7 @@ class _MatchScreenState extends State<MatchScreen> {
               ShotControls(
                 aim: _aim,
                 sending: _sending,
+                rolling: rolling,
                 eightIsTarget: _eightIsTarget(match),
                 calledPocket: _called,
                 onPower: (p) => setState(() => _aim = _aim.withPower(p)),

@@ -46,6 +46,13 @@ class PoolGame extends FlameGame {
   ui.Offset? placing;
 
   void showMatch(pb.MatchView view, {required bool yourTurn}) {
+    // A spent playback is held until the state it produced arrives, so the
+    // table cannot flick back to where the balls started for the one frame
+    // between the last step of a shot and the rebuild that reveals its
+    // outcome.
+    if (!identical(view, _view) && (_playback?.finished ?? false)) {
+      _playback = null;
+    }
     _view = view;
     _yourTurn = yourTurn;
   }
@@ -60,7 +67,18 @@ class PoolGame extends FlameGame {
     _aiming = aiming;
   }
 
-  bool get isAnimating => _playback != null;
+  /// Whether balls are still rolling. A playback that has run out stays put
+  /// until its outcome is shown, and by then it is no longer an animation.
+  bool get isAnimating => !(_playback?.finished ?? true);
+
+  /// The longest slice of a shot one frame may advance.
+  ///
+  /// A browser stops painting a window it considers hidden — backgrounded,
+  /// occluded, another desktop — and then delivers a single enormous frame
+  /// when it comes back. Stepping a whole shot in that frame would show the
+  /// outcome instead of the shot, which is exactly what an opponent watching
+  /// from a second window must not get. Capped, the shot simply plays late.
+  static const _maxStep = 1 / 20;
 
   /// The projection in force, for hit-testing from the widget layer. Both
   /// sides must agree or aiming drifts from the felt.
@@ -78,18 +96,16 @@ class PoolGame extends FlameGame {
   void update(double dt) {
     super.update(dt);
     final current = _playback;
-    if (current == null) {
+    if (current == null || current.finished) {
       return;
     }
-    final stepped = current.advance(dt);
+    final stepped = current.advance(math.min(dt, _maxStep));
     if (stepped.crossed.isNotEmpty) {
       onShotEvents(stepped.crossed);
     }
+    _playback = stepped.next;
     if (stepped.next.finished) {
-      _playback = null;
       onShotFinished();
-    } else {
-      _playback = stepped.next;
     }
   }
 
@@ -106,7 +122,7 @@ class PoolGame extends FlameGame {
       return;
     }
 
-    if (view.ballInHand && view.behindHeadString && _yourTurn) {
+    if (view.ballInHand && view.behindHeadString && _yourTurn && !isAnimating) {
       _paintHeadString(canvas, p);
     }
 

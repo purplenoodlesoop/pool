@@ -13,6 +13,7 @@ class ShotControls extends StatelessWidget {
   const ShotControls({
     required this.aim,
     required this.sending,
+    required this.rolling,
     required this.eightIsTarget,
     required this.calledPocket,
     required this.onPower,
@@ -24,6 +25,10 @@ class ShotControls extends StatelessWidget {
 
   final Aim aim;
   final bool sending;
+
+  /// Whether a shot is still playing out. Lining up the next one over the top
+  /// of the balls that are deciding it is not a shot anyone means to take.
+  final bool rolling;
 
   /// Only the eight is a called shot.
   final bool eightIsTarget;
@@ -74,11 +79,14 @@ class ShotControls extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         FilledButton(
-          onPressed: sending || (eightIsTarget && calledPocket == null)
+          onPressed:
+              sending || rolling || (eightIsTarget && calledPocket == null)
               ? null
               : onShoot,
           child: Text(
-            sending
+            rolling
+                ? "rolling"
+                : sending
                 ? "shooting"
                 : eightIsTarget && calledPocket == null
                 ? "call a pocket"

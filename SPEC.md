@@ -129,6 +129,23 @@ Segment = { ball, t_start, t_end, state, p0, v0, a, w0, alpha }
   client-side per frame from the segment's angular velocity. It is cosmetic and
   can never affect outcomes, which is what permits the approximation.
 
+### 7.1.1 Playback is what reveals the outcome
+
+A shot arrives as one message carrying both the trajectory and the state it
+produced. The state is authoritative and is taken immediately — the lobby needs
+it whether or not a table is being watched — but the **match screen shows the
+table as it stood when the shot was struck until the balls have stopped**.
+Otherwise the screen announces the result over the top of the animation: the
+opponent reads "your shot" while the pack is still spreading. Shot controls are
+inert for the same span, for either player.
+
+Playback is driven by frames actually rendered, and a single frame may advance a
+shot by at most a fixed slice (1/20 s). A browser stops painting a window it
+considers hidden — backgrounded, occluded, another desktop — and then delivers
+one enormous frame when it returns; without the cap that frame steps the whole
+shot at once and the watcher sees the outcome instead of the shot. Capped, a
+missed shot simply plays late.
+
 ### 7.2 Event list
 
 The shot result also carries semantic events: `(t, kind, balls, energy)` for
