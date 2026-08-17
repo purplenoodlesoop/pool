@@ -33,6 +33,12 @@ in a desktop browser. No accounts, no usernames, no passwords.
   device adopts the identity. No other recovery exists: lose the token with no
   export and the identity is gone.
 - The ID is minted on first launch, server-side, with a uniqueness check.
+  **Minting retries before it despairs** — a short doubling backoff, a few
+  attempts, and only then the failure screen. It is the one request with
+  nothing behind it: if it fails there is no app, only a button asking the
+  player to perform a backoff by hand. What sits between a phone and the
+  server — a CDN deciding a request looks automated, a network handover
+  mid-handshake — fails one request and not the next.
 - **A nickname is display only.** A player may choose what others call them;
   it is shown wherever they appear. It is not unique, it authenticates
   nothing, and **nobody is ever found by it** — starting a match still takes

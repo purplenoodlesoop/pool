@@ -59,6 +59,12 @@ sealed class Identity with _$Identity {
 
 const establishIdentity = Event<void>(debugLabel: "establishIdentity");
 
+/// How many times minting is attempted before the player is told. Four, at
+/// 400 ms doubling, is under three seconds of trying — long enough to outlast
+/// a blocked request or a network handover, short enough that a server which
+/// is genuinely gone is still reported promptly.
+const _mintAttempts = 4;
+
 const _storage = SessionStorage();
 
 final identity = Store<Identity>.accum((ctx) {
@@ -66,18 +72,36 @@ final identity = Store<Identity>.accum((ctx) {
     establishIdentity,
     (_) async* {
       yield const Identity.minting();
-      try {
-        final stored = _storage.load();
-        if (stored != null) {
-          yield Identity.known(stored);
+      final stored = _storage.load();
+      if (stored != null) {
+        yield Identity.known(stored);
+        return;
+      }
+      // Minting is the one request with nothing behind it: it fails and there
+      // is no app, only a button. So a failure here is retried before it is
+      // believed. What sits between a phone and the server — a CDN deciding
+      // the request looks automated, a network changing mid-handshake — fails
+      // one request and not the next, and asking a player to tap "try again"
+      // is asking them to do a backoff by hand.
+      var wait = const Duration(milliseconds: 400);
+      for (var attempt = 1; ; attempt++) {
+        try {
+          final minted = await api(ctx).mint();
+          final session = Session(
+            token: minted.token,
+            publicId: minted.publicId,
+          );
+          _storage.save(session);
+          yield Identity.known(session);
           return;
+        } on Object catch (error) {
+          if (attempt >= _mintAttempts) {
+            yield Identity.stranded(error);
+            return;
+          }
+          await Future<void>.delayed(wait);
+          wait *= 2;
         }
-        final minted = await api(ctx).mint();
-        final session = Session(token: minted.token, publicId: minted.publicId);
-        _storage.save(session);
-        yield Identity.known(session);
-      } on Object catch (error) {
-        yield Identity.stranded(error);
       }
     },
     // One identity at a time: a second tap on "try again" while the first is
@@ -199,6 +223,15 @@ String idempotencyKey() => DateTime.now().microsecondsSinceEpoch.toString();
 /// Reading it off the end of `toString` — which is what this used to do —
 /// lands inside the trailers map and shows the player "{})".
 String humanise(Object error) => switch (error) {
+  // Every reply the server sends carries a gRPC status, its failures included
+  // (SPEC §8). So a reply without one did not come from the server: something
+  // in between answered instead — a CDN's block page, a captive portal — or
+  // nothing answered at all. package:grpc's own wording for this guesses at
+  // CORS, which is the one thing it is reliably not, and it sends whoever
+  // reads it looking in the wrong place.
+  GrpcError(code: StatusCode.unavailable) =>
+    "No answer from the table. The connection dropped, or something between "
+        "this app and the server turned the request away.",
   GrpcError(:final String message) => message,
   _ => error.toString(),
 };
