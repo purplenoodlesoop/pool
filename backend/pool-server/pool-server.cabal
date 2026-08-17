@@ -17,6 +17,7 @@ common warnings
         UndecidableInstances
         DuplicateRecordFields
         OverloadedRecordDot
+        MultiWayIf
     ghc-options:
         -Wall
         -Werror
@@ -40,6 +41,9 @@ executable pool-server
         Pool.Server.Db
         Pool.Server.Hub
         Pool.Server.Env
+        Pool.Server.Proto
+        Pool.Server.Handlers
+        Pool.Server.GrpcWeb
         Proto.Pool.V1.Common
         Proto.Pool.V1.Common_Fields
         Proto.Pool.V1.Identity

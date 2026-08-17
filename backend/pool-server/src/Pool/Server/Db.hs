@@ -11,6 +11,8 @@
 -- ever disagreed, the shot log is right.
 module Pool.Server.Db
   ( Db (..)
+  , Stats (..)
+  , emptyStats
   , PoolDb
   , openDb
   , withDb
@@ -122,12 +124,39 @@ instance Table IdemT where
     deriving anyclass (Beamable)
   primaryKey = IdemKey . idemKey
 
+-- | Lifetime counters, updated as each shot is adjudicated.
+--
+-- Kept as running totals rather than derived on demand. Everything here is
+-- reproducible by replaying a player's matches, but a player with a hundred
+-- matches behind them should not pay for a hundred simulations to look at
+-- their pot percentage.
+data StatsT f = StatsRow
+  { statsPlayer :: C f Text
+  , statsShots :: C f Int32
+  , statsPots :: C f Int32
+  , statsFouls :: C f Int32
+  , statsPowerSum :: C f Double
+  , statsCueDistance :: C f Double
+  , statsLongestRun :: C f Int32
+  , statsCurrentRun :: C f Int32
+  , statsBreakAndRuns :: C f Int32
+  }
+  deriving stock (Generic)
+  deriving anyclass (Beamable)
+
+instance Table StatsT where
+  data PrimaryKey StatsT f = StatsKey (C f Text)
+    deriving stock (Generic)
+    deriving anyclass (Beamable)
+  primaryKey = StatsKey . statsPlayer
+
 data PoolDb f = PoolDb
   { dbPlayers :: f (TableEntity PlayerT)
   , dbFriends :: f (TableEntity FriendT)
   , dbMatches :: f (TableEntity MatchT)
   , dbShots :: f (TableEntity ShotT)
   , dbIdems :: f (TableEntity IdemT)
+  , dbStats :: f (TableEntity StatsT)
   }
   deriving stock (Generic)
   deriving anyclass (Database Sqlite)
@@ -149,9 +178,9 @@ data Db = Db
   { createPlayer :: PlayerId -> Token -> Millis -> IO ()
   , playerByToken :: Token -> IO (Maybe PlayerId)
   , playerExists :: PlayerId -> IO Bool
-  , addFriend :: PlayerId -> PlayerId -> IO ()
-  , removeFriend :: PlayerId -> PlayerId -> IO ()
-  , listFriends :: PlayerId -> IO [PlayerId]
+  , linkFriend :: PlayerId -> PlayerId -> IO ()
+  , unlinkFriend :: PlayerId -> PlayerId -> IO ()
+  , friendsOf :: PlayerId -> IO [PlayerId]
   , insertMatch :: Match -> IO ()
   , saveMatch :: Match -> IO ()
   , loadMatch :: MatchId -> IO (Maybe Match)
@@ -160,7 +189,36 @@ data Db = Db
   , shotsFor :: MatchId -> IO [StoredShot]
   , rememberKey :: Text -> Text -> IO ()
   , recallKey :: Text -> IO (Maybe Text)
+  , readStats :: PlayerId -> IO Stats
+  , writeStats :: PlayerId -> Stats -> IO ()
   }
+
+-- | The counter set, kept outside the beam row type so that handlers never
+-- touch the schema directly.
+data Stats = Stats
+  { shots :: Int
+  , pots :: Int
+  , fouls :: Int
+  , powerSum :: Double
+  , cueDistance :: Double
+  , longestRun :: Int
+  , currentRun :: Int
+  , breakAndRuns :: Int
+  }
+  deriving stock (Show)
+
+emptyStats :: Stats
+emptyStats =
+  Stats
+    { shots = 0
+    , pots = 0
+    , fouls = 0
+    , powerSum = 0
+    , cueDistance = 0
+    , longestRun = 0
+    , currentRun = 0
+    , breakAndRuns = 0
+    }
 
 -- | Open the database, creating the schema if this is a fresh file.
 openDb :: FilePath -> IO (Connection, Db)
@@ -202,7 +260,7 @@ mkDb lock =
           select $
             filter_ (\p -> playerPublicId p ==. val_ pid) $
               all_ (dbPlayers poolDb)
-    , addFriend = \(PlayerId owner) (PlayerId other) ->
+    , linkFriend = \(PlayerId owner) (PlayerId other) ->
         run $ do
           existing <-
             runSelectReturningList $
@@ -213,12 +271,12 @@ mkDb lock =
             runInsert $
               insert (dbFriends poolDb) $
                 insertValues [FriendRow owner other]
-    , removeFriend = \(PlayerId owner) (PlayerId other) ->
+    , unlinkFriend = \(PlayerId owner) (PlayerId other) ->
         run $
           runDelete $
             delete (dbFriends poolDb) $
               \f -> friendOwner f ==. val_ owner &&. friendOther f ==. val_ other
-    , listFriends = \(PlayerId owner) ->
+    , friendsOf = \(PlayerId owner) ->
         fmap (map (PlayerId . friendOther)) . run . runSelectReturningList $
           select $
             filter_ (\f -> friendOwner f ==. val_ owner) $
@@ -274,6 +332,18 @@ mkDb lock =
     , recallKey = \k ->
         fmap (fmap idemResult) . run . runSelectReturningOne $
           select $ filter_ (\i -> idemKey i ==. val_ k) $ all_ (dbIdems poolDb)
+    , readStats = \(PlayerId pid) ->
+        fmap (maybe emptyStats fromStatsRow) . run . runSelectReturningOne $
+          select $ filter_ (\r -> statsPlayer r ==. val_ pid) $ all_ (dbStats poolDb)
+    , writeStats = \(PlayerId pid) st ->
+        run $ do
+          existing <-
+            runSelectReturningList $
+              select $ filter_ (\r -> statsPlayer r ==. val_ pid) $ all_ (dbStats poolDb)
+          let row = toStatsRow pid st
+          if null existing
+            then runInsert $ insert (dbStats poolDb) $ insertValues [row]
+            else runUpdate $ save (dbStats poolDb) row
     }
   where
     -- SQLite tolerates one writer at a time; serialising here is simpler and
@@ -342,6 +412,33 @@ fromShotRow r =
     , calledPocket = if shotCalled r < 0 then Nothing else Just (fromIntegral (shotCalled r))
     , cueBallX = shotCueX r
     , cueBallY = shotCueY r
+    }
+
+toStatsRow :: Text -> Stats -> StatsT Identity
+toStatsRow pid st =
+  StatsRow
+    { statsPlayer = pid
+    , statsShots = fromIntegral st.shots
+    , statsPots = fromIntegral st.pots
+    , statsFouls = fromIntegral st.fouls
+    , statsPowerSum = st.powerSum
+    , statsCueDistance = st.cueDistance
+    , statsLongestRun = fromIntegral st.longestRun
+    , statsCurrentRun = fromIntegral st.currentRun
+    , statsBreakAndRuns = fromIntegral st.breakAndRuns
+    }
+
+fromStatsRow :: StatsT Identity -> Stats
+fromStatsRow r =
+  Stats
+    { shots = fromIntegral (statsShots r)
+    , pots = fromIntegral (statsPots r)
+    , fouls = fromIntegral (statsFouls r)
+    , powerSum = statsPowerSum r
+    , cueDistance = statsCueDistance r
+    , longestRun = fromIntegral (statsLongestRun r)
+    , currentRun = fromIntegral (statsCurrentRun r)
+    , breakAndRuns = fromIntegral (statsBreakAndRuns r)
     }
 
 phaseName :: Rules.Phase -> Text

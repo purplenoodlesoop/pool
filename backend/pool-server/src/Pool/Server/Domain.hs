@@ -19,7 +19,6 @@ module Pool.Server.Domain
   , decodeBalls
   ) where
 
-import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IM
 import Data.Int (Int64)
 import Data.Text (Text)
