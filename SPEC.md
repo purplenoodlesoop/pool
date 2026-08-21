@@ -338,6 +338,28 @@ The game does not need bidi:
   would play the game for the user.
 - Controls: drag to aim with fine adjustment, pull-back for power, a cue-ball puck
   for spin. Portrait only, table oriented vertically, cue drawn from the bottom.
+- **A drag turns the cue; it does not point it.** Aiming at wherever the finger
+  is put means the finger covers the thing being aimed at, and it means every
+  touch throws the aim away before it can be corrected — there is no way to
+  adjust a shot, only to retake it. So a drag *sweeps* the cue by the angle it
+  travels about the ball, and only a tap points it somewhere outright. The
+  radius that angle is divided by is floored: out at the rail the cue tracks
+  the finger exactly, and in close the swing is damped rather than wild.
+- **The lift is not part of the aim.** A fingertip rolls as it leaves the
+  glass, and those last pixels arrive as ordinary movement — which is how a
+  carefully lined-up shot ends up somewhere else at the moment of committing
+  to it. The angle is kept with timestamps for the length of a drag, and a
+  small turn in the last fraction of a second before the finger goes is given
+  back. Only a small one: a player sweeping the cue round and lifting mid-sweep
+  meant the sweep.
+- **Raw pointers, not gesture recognisers.** Nothing on the felt competes for a
+  touch, so there is no arena worth entering — only its costs. A recogniser
+  delays the touch while it decides what kind it is, reports the point where it
+  decided rather than the point that was touched, and cancels the gesture
+  outright when something else wins, the browser's own long-press included.
+  Pointer down, move, up and cancel are what the table listens to, and cancel
+  is handled rather than ignored. The browser's context menu is switched off
+  for the same reason: there is no text on a table to select.
 - **Sound is synthesised procedurally** in Dart from event energy and kind. No
   audio assets — the build stays hermetic and every collision sounds different.
 

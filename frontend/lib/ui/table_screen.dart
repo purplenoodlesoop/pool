@@ -58,15 +58,25 @@ class _Table extends StatelessWidget {
             _Banner(match: match, yours: yours),
             const _Notice(),
             Expanded(
+              // Pointers, raw. The felt is not competing with anything for
+              // these gestures, so there is nothing for a recogniser to
+              // arbitrate — only latency to add and cancellations to invent.
               child: Listener(
-                onPointerDown: (_) => wokeUp(scope),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onPanStart: (d) => dragBegan(scope, d.localPosition),
-                  onPanUpdate: (d) => dragged(scope, d.localPosition),
-                  onTapDown: (d) => dragBegan(scope, d.localPosition),
-                  child: GameWidget<PoolGame>(game: felt),
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (event) {
+                  wokeUp(scope);
+                  dragBegan(
+                    scope,
+                    Touch(pointer: event.pointer, at: event.localPosition),
+                  );
+                },
+                onPointerMove: (event) => dragged(
+                  scope,
+                  Touch(pointer: event.pointer, at: event.localPosition),
                 ),
+                onPointerUp: (event) => dragEnded(scope, event.pointer),
+                onPointerCancel: (event) => dragEnded(scope, event.pointer),
+                child: GameWidget<PoolGame>(game: felt),
               ),
             ),
             if (!over && yours) const _Controls(),
@@ -124,7 +134,7 @@ class _Banner extends StatelessWidget {
                   match.winner == context.state(myWords)
                       ? "you won"
                       : "you lost",
-                _ when !yours => "waiting for ${match.opponent}",
+                _ when !yours => "waiting for ${_them(match)}",
                 _ => match.ballInHand ? "ball in hand" : "your shot",
               }, style: Theme.of(context).textTheme.titleMedium),
               Text(switch (match.myGroup) {
@@ -139,6 +149,9 @@ class _Banner extends StatelessWidget {
     ),
   );
 }
+
+String _them(pb.MatchView match) =>
+    nameOf(publicId: match.opponent, nickname: match.opponentNickname);
 
 /// Anything worth saying to the player. A strip rather than a snack bar: it
 /// belongs to the table, and the table is what the player is looking at.

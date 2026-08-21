@@ -1,5 +1,8 @@
+import "dart:async" show unawaited;
+
 import "package:caffeine/caffeine.dart";
 import "package:flutter/material.dart";
+import "package:flutter/services.dart" show BrowserContextMenu;
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:pool_app/state/app.dart";
 import "package:pool_app/state/live.dart";
@@ -10,7 +13,15 @@ import "package:pool_app/ui/record_screen.dart";
 import "package:pool_app/ui/table_screen.dart";
 import "package:web/web.dart" as web;
 
-void main() => runApp(const PoolApp());
+void main() {
+  // The browser's own long-press belongs to documents, not to tables. Left
+  // on, holding still to line up a shot raises a text-selection callout: the
+  // phone buzzes, the page takes the touch away mid-gesture, and the cue is
+  // left pointing wherever it was when the pointer stream stopped. There is
+  // no text on the felt to select and nothing to offer a menu about.
+  unawaited(BrowserContextMenu.disableContextMenu());
+  runApp(const PoolApp());
+}
 
 class PoolApp extends StatelessWidget {
   const PoolApp({super.key});

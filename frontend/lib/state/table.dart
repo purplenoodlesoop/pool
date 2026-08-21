@@ -84,8 +84,21 @@ const wokeUp = Event<void>(debugLabel: "wokeUp");
 /// Pointer positions, in the screen space of the game widget. The table reads
 /// them, not the screen: turning a touch into an aim needs the projection and
 /// the position of the cue ball, and both live here.
-const dragBegan = Event<Offset>(debugLabel: "dragBegan");
-const dragged = Event<Offset>(debugLabel: "dragged");
+///
+/// Raw pointers, not a gesture recogniser. A recogniser arbitrates: it holds a
+/// touch back while it decides whether it is a tap or a drag, it reports the
+/// point at which it made up its mind rather than the point the finger went
+/// down on, and it abandons the gesture outright when something else wins the
+/// arena — a browser's own long-press among them, which is why holding still
+/// on a phone used to buzz and then leave the cue somewhere nobody put it. On
+/// a felt that is aimed by dragging, every one of those is a way for the aim
+/// to end up somewhere the player did not choose.
+const dragBegan = Event<Touch>(debugLabel: "dragBegan");
+const dragged = Event<Touch>(debugLabel: "dragged");
+
+/// The finger left the felt — or the gesture was taken away, which as far as
+/// the cue is concerned is the same thing.
+const dragEnded = Event<int>(debugLabel: "dragEnded");
 
 const poweredTo = Event<double>(debugLabel: "poweredTo");
 const spunTo = Event<Offset>(debugLabel: "spunTo");
@@ -108,6 +121,87 @@ const cueStruck = Event<double>(debugLabel: "cueStruck");
 
 // ── Lining up ───────────────────────────────────────────────────────────────
 
+/// A pointer, and where it is on the game widget.
+///
+/// The identity travels with the position because a felt is a big target and
+/// hands have more than one finger. Only the pointer that started a gesture is
+/// allowed to continue it; a second one landing mid-drag is ignored rather
+/// than allowed to fight the first for the cue.
+@freezed
+abstract class Touch with _$Touch {
+  const factory Touch({required int pointer, required Offset at}) = _Touch;
+}
+
+/// One reading of where the cue pointed, and when.
+///
+/// Kept for the length of a drag so that a finger leaving the glass can be
+/// told from a finger aiming with it. Nothing else distinguishes them: a
+/// fingertip rolls as it lifts, and those last pixels arrive as ordinary
+/// movement, indistinguishable from the movement before them except in when
+/// they happened.
+@freezed
+abstract class AimSample with _$AimSample {
+  const factory AimSample({required int atMs, required double angle}) =
+      _AimSample;
+}
+
+/// What a finger on the felt is doing.
+@freezed
+sealed class Grip with _$Grip {
+  /// Nothing has hold of the table.
+  const factory Grip.none() = NoGrip;
+
+  /// The cue ball is being carried, which only ball in hand allows.
+  const factory Grip.ball({required int pointer}) = CarryingBall;
+
+  /// The cue is being swung about the ball: [last] is where the pointer was
+  /// read last, [from] and [sinceMs] are where and when it went down, and
+  /// [trail] is the recent history of the angle.
+  const factory Grip.swing({
+    required int pointer,
+    required Offset from,
+    required int sinceMs,
+    required Offset last,
+    required double travelled,
+    required List<AimSample> trail,
+  }) = Swinging;
+}
+
+/// How long the cue has to have been settled before the angle it settled at is
+/// believed, and how far it may have turned in that time and still be taken
+/// for the roll of a fingertip rather than for aiming.
+///
+/// Only a small final turn is undone. A player sweeping the cue round and
+/// lifting mid-sweep meant the sweep, and keeps it.
+const _liftGuard = Duration(milliseconds: 130);
+const _liftSlop = 0.05;
+
+/// How much of the angle's history is worth keeping.
+const _trailKeep = Duration(milliseconds: 400);
+
+/// The shortest arm the cue may be swung on, in metres.
+///
+/// A drag turns the cue by its travel divided by the arm it is swung on, so a
+/// drag beginning on top of the cue ball would swing it through a right angle
+/// in a few pixels. Flooring the arm is most of what makes aiming on a phone
+/// possible: out at the rail the cue tracks the finger exactly, and in close
+/// the swing is merely damped instead of wild.
+const _minArm = 0.28;
+
+/// What separates a tap from a drag. A tap points the cue at itself, which is
+/// how the aim is thrown across the table without being dragged there.
+const _tapTravel = 0.03;
+const _tapWithin = Duration(milliseconds: 400);
+
+int _now() => DateTime.now().millisecondsSinceEpoch;
+
+/// An angle folded into (-pi, pi].
+double _wrapped(double angle) {
+  const turn = math.pi * 2;
+  final folded = angle % turn;
+  return folded > math.pi ? folded - turn : folded;
+}
+
 /// How the player is addressing the ball.
 @freezed
 abstract class Cue with _$Cue {
@@ -123,13 +217,13 @@ abstract class Cue with _$Cue {
     /// Where the cue ball is being put, while the player has it in hand.
     required Offset? placing,
 
-    /// Whether this gesture moves the ball rather than aiming.
+    /// What the player's finger is doing, if anything.
     ///
     /// Having ball in hand must not cost you the ability to aim, which is
     /// what happens if every drag repositions the ball. Grabbing the cue ball
     /// moves it; dragging anywhere else lines the shot up — the same split a
     /// player makes with their hand on a real table.
-    required bool moving,
+    required Grip grip,
 
     /// The pocket named for the eight, which is the only called shot.
     required int? called,
@@ -139,18 +233,29 @@ abstract class Cue with _$Cue {
     aim: Aim(),
     aiming: false,
     placing: null,
-    moving: false,
+    grip: Grip.none(),
     called: null,
   );
 
   Cue aimedAt(double angle) =>
       copyWith(aim: aim.withAngle(angle), aiming: true);
 
+  /// Swing the cue by [radians], wrapped back into a single turn. The angle
+  /// accumulates over a drag rather than being read off the finger, so
+  /// without this a long session would walk it out to where a float stops
+  /// resolving small movements.
+  Cue turnedBy(double radians) => copyWith(
+    aim: aim.withAngle(_wrapped(aim.angle + radians)),
+    aiming: true,
+  );
+
   Cue poweredTo(double power) => copyWith(aim: aim.withPower(power));
 
   Cue spunTo(Offset spin) => copyWith(aim: aim.withSpin(spin));
 
-  Cue taking({required bool ball}) => copyWith(moving: ball);
+  Cue holding(Grip held) => copyWith(grip: held);
+
+  Cue get released => copyWith(grip: const Grip.none());
 
   Cue placedAt(Offset? where) => copyWith(placing: where);
 
@@ -158,7 +263,8 @@ abstract class Cue with _$Cue {
 
   /// Struck: the ball is gone from the hand and the line comes off the felt,
   /// but the power and spin stay where the player left them.
-  Cue get struck => copyWith(aiming: false, placing: null, moving: false);
+  Cue get struck =>
+      copyWith(aiming: false, placing: null, grip: const Grip.none());
 }
 
 /// Aim telemetry, at about ten a second. Lossy on purpose: the opponent wants
@@ -166,7 +272,7 @@ abstract class Cue with _$Cue {
 const _presenceEvery = Duration(milliseconds: 100);
 
 final Store<Cue> cue = Store.accum((ctx) {
-  Stream<Cue> publish(Offset _) async* {
+  Stream<Cue> publish(Object _) async* {
     final me = session(ctx);
     final match = openedMatch(ctx);
     if (me == null || match == null || !playable(ctx)) {
@@ -187,25 +293,89 @@ final Store<Cue> cue = Store.accum((ctx) {
     await Future<void>.delayed(_presenceEvery);
   }
 
+  /// Where the drag is happening, in table space — or null if the table
+  /// cannot be touched, or has not been laid out yet.
+  ({Offset world, Offset pivot})? place(Touch touch) {
+    final match = shownMatch(ctx);
+    if (match == null || !playable(ctx)) {
+      return null;
+    }
+    final world = game(ctx).projection.toWorld(touch.at);
+    // Before the first layout the projection has no scale and every point
+    // maps to infinity. An aim taken from one of those is not wrong by a
+    // little, it is not a number at all.
+    if (!world.isFinite) {
+      return null;
+    }
+    return (world: world, pivot: cueBallOf(match, ctx.current.placing));
+  }
+
   ctx
-    ..on(dragBegan, (local) async* {
-      final match = shownMatch(ctx);
-      if (match == null || !playable(ctx)) {
+    ..on(dragBegan, (touch) async* {
+      // One gesture at a time: whoever has the cue keeps it until they let go.
+      if (ctx.current.grip is! NoGrip) {
         return;
       }
-      final world = game(ctx).projection.toWorld(local);
-      final ball =
+      final spot = place(touch);
+      if (spot == null) {
+        return;
+      }
+      final grabbing =
           canPlace(ctx) &&
-          (world - cueBallOf(match, ctx.current.placing)).distance <
+          (spot.world - spot.pivot).distance <
               TableGeometry.ballDiameter * 1.8;
-      yield _dragged(ctx.current.taking(ball: ball), world, match);
-    })
-    ..on(dragged, (local) async* {
-      final match = shownMatch(ctx);
-      if (match == null || !playable(ctx)) {
+      if (grabbing) {
+        yield ctx.current
+            .holding(Grip.ball(pointer: touch.pointer))
+            .placedAt(_onTable(spot.world, shownMatch(ctx)!));
         return;
       }
-      yield _dragged(ctx.current, game(ctx).projection.toWorld(local), match);
+      final at = _now();
+      yield ctx.current
+          .holding(
+            Grip.swing(
+              pointer: touch.pointer,
+              from: spot.world,
+              sinceMs: at,
+              last: spot.world,
+              travelled: 0,
+              trail: <AimSample>[
+                AimSample(atMs: at, angle: ctx.current.aim.angle),
+              ],
+            ),
+          )
+          // The cue appears on the first touch rather than on the first
+          // movement: a player adjusting an aim has to be able to see it.
+          .copyWith(aiming: true);
+    })
+    ..on(dragged, (touch) async* {
+      final grip = ctx.current.grip;
+      if (grip is NoGrip || _pointerOf(grip) != touch.pointer) {
+        return;
+      }
+      final spot = place(touch);
+      if (spot == null) {
+        return;
+      }
+      yield switch (grip) {
+        CarryingBall() => ctx.current.placedAt(
+          _onTable(spot.world, shownMatch(ctx)!),
+        ),
+        final Swinging swing => _swung(ctx.current, swing, spot),
+        NoGrip() => ctx.current,
+      };
+    })
+    ..on(dragEnded, (pointer) async* {
+      final grip = ctx.current.grip;
+      if (grip is NoGrip || _pointerOf(grip) != pointer) {
+        return;
+      }
+      final match = shownMatch(ctx);
+      yield switch (grip) {
+        final Swinging swing when match != null =>
+          _released(ctx.current, swing, cueBallOf(match, ctx.current.placing)),
+        _ => ctx.current.released,
+      };
     })
     ..on(dragBegan, publish, concurrency: Concurrency.drop)
     ..on(dragged, publish, concurrency: Concurrency.drop)
@@ -224,15 +394,83 @@ final Store<Cue> cue = Store.accum((ctx) {
   return Cue.down;
 }, debugLabel: "cue");
 
-/// Where the drag puts things: the ball if it was grabbed, the aim otherwise.
-Cue _dragged(Cue current, Offset world, pb.MatchView match) {
-  if (current.moving) {
-    return current.placedAt(_onTable(world, match));
+int _pointerOf(Grip grip) => switch (grip) {
+  NoGrip() => -1,
+  CarryingBall(:final pointer) => pointer,
+  Swinging(:final pointer) => pointer,
+};
+
+/// Turn the cue by however far the finger travelled around the ball.
+Cue _swung(Cue current, Swinging swing, ({Offset world, Offset pivot}) spot) {
+  final turned = _sweep(
+    pivot: spot.pivot,
+    from: swing.last,
+    to: spot.world,
+  );
+  final at = _now();
+  final angle = current.aim.angle + turned;
+  return current.turnedBy(turned).holding(
+    swing.copyWith(
+      last: spot.world,
+      travelled: swing.travelled + (spot.world - swing.last).distance,
+      trail: <AimSample>[
+        for (final sample in swing.trail)
+          if (at - sample.atMs <= _trailKeep.inMilliseconds) sample,
+        AimSample(atMs: at, angle: angle),
+      ],
+    ),
+  );
+}
+
+/// The finger is off the felt. Decide what it meant.
+Cue _released(Cue current, Swinging swing, Offset pivot) {
+  final at = _now();
+  final tapped =
+      swing.travelled < _tapTravel &&
+      at - swing.sinceMs < _tapWithin.inMilliseconds;
+  if (tapped) {
+    final delta = swing.from - pivot;
+    return delta.distance < TableGeometry.ballRadius
+        ? current.released
+        : current.aimedAt(math.atan2(delta.dy, delta.dx)).released;
   }
-  final delta = world - cueBallOf(match, current.placing);
-  return delta.distance < TableGeometry.ballRadius
-      ? current
-      : current.aimedAt(math.atan2(delta.dy, delta.dx));
+  // Where the cue was pointing before the finger began to leave. Only a small
+  // last-moment turn is given back; a real sweep is what the player meant.
+  AimSample? settled;
+  for (final sample in swing.trail) {
+    if (at - sample.atMs >= _liftGuard.inMilliseconds) {
+      settled = sample;
+    }
+  }
+  if (settled == null) {
+    return current.released;
+  }
+  // Wrapped, or a cue lying along the -x axis would read a hair of movement
+  // across the fold as most of a turn and never be given back.
+  final wobble = _wrapped(current.aim.angle - settled.angle).abs();
+  return wobble > _liftSlop
+      ? current.released
+      : current.aimedAt(settled.angle).released;
+}
+
+/// The angle the cue sweeps as a finger travels from [from] to [to] about
+/// [pivot], in radians.
+double _sweep({
+  required Offset pivot,
+  required Offset from,
+  required Offset to,
+}) {
+  final arm = from - pivot;
+  final reach = arm.distance;
+  if (reach < 1e-9) {
+    return 0;
+  }
+  final step = to - from;
+  // The component of the step at right angles to the arm, over the arm it was
+  // walked on. Flooring the arm damps the swing near the ball without moving
+  // where the cue points.
+  final tangential = (arm.dx * step.dy - arm.dy * step.dx) / reach;
+  return tangential / math.max(reach, _minArm);
 }
 
 Offset _onTable(Offset world, pb.MatchView match) => Offset(

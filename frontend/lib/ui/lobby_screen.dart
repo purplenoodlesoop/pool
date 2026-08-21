@@ -240,8 +240,14 @@ class _MatchTile extends StatelessWidget {
         children: <Widget>[
           ListTile(
             contentPadding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+            // The nickname, when there is one. A list of three-word ids is a
+            // list nobody can read: the whole point of a nickname is to know
+            // whose game this is at a glance.
             title: Text(
-              match.opponent,
+              nameOf(
+                publicId: match.opponent,
+                nickname: match.opponentNickname,
+              ),
               style: Theme.of(context).textTheme.titleMedium,
             ),
             subtitle: Text(
@@ -324,35 +330,91 @@ class _FriendTile extends StatelessWidget {
   final lobby.Friend friend;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 6),
-    child: Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            nameOf(publicId: friend.publicId, nickname: friend.nickname),
-            style: Theme.of(context).textTheme.bodyMedium,
+  Widget build(BuildContext context) {
+    final scope = Caffeine.of(context);
+    final asking = context.state(forgetting) == friend.publicId;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  nameOf(publicId: friend.publicId, nickname: friend.nickname),
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+              if (friend.matchesAwaitingYou > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E8449),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    "${friend.matchesAwaitingYou}",
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              TextButton(
+                onPressed: () => challenge(scope, friend.publicId),
+                child: const Text("play"),
+              ),
+              IconButton(
+                icon: const Icon(Icons.close_rounded, size: 18),
+                color: chalkDim,
+                tooltip: "forget",
+                onPressed: () => askToForget(scope, friend.publicId),
+              ),
+            ],
           ),
-        ),
-        if (friend.matchesAwaitingYou > 0)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E8449),
-              borderRadius: BorderRadius.circular(10),
-            ),
+          if (asking) _ConfirmForgetting(friend: friend),
+        ],
+      ),
+    );
+  }
+}
+
+/// Asking before somebody is dropped. Their three words are how they are
+/// reached, and a nickname is showing instead of them, so this is worth one
+/// tap of hesitation.
+class _ConfirmForgetting extends StatelessWidget {
+  const _ConfirmForgetting({required this.friend});
+
+  final lobby.Friend friend;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = Caffeine.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: <Widget>[
+          Expanded(
             child: Text(
-              "${friend.matchesAwaitingYou}",
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+              "forget ${friend.publicId}?",
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
-        TextButton(
-          onPressed: () => challenge(Caffeine.of(context), friend.publicId),
-          child: const Text("play"),
-        ),
-      ],
-    ),
-  );
+          TextButton(
+            onPressed: () => keepFriend(scope),
+            child: const Text("keep"),
+          ),
+          TextButton(
+            onPressed: () => forgetFriend(scope, friend.publicId),
+            child: const Text("forget"),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Heading extends StatelessWidget {

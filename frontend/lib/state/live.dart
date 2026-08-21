@@ -57,6 +57,10 @@ abstract class Live with _$Live {
   Live withFriends(Iterable<lobby.Friend> all) =>
       copyWith(friends: List<lobby.Friend>.unmodifiable(all));
 
+  Live withoutFriend(String publicId) => withFriends(
+    this.friends.where((f) => f.publicId != publicId),
+  );
+
   // Freezed puts the fields on the generated mixin rather than in this class,
   // so an unqualified `matches` here resolves to the store of that name below
   // instead of to the field. Hence `this`.
@@ -122,6 +126,30 @@ const askToRemove = Event<String>(debugLabel: "askToRemove");
 const keepMatch = Event<void>(debugLabel: "keepMatch");
 const removeMatch = Event<String>(debugLabel: "removeMatch");
 
+/// Taking somebody off the friends list.
+///
+/// Asked about first, for the same reason a match is: three words are how
+/// anybody is reached, and a nickname hides them. Forgetting somebody you
+/// cannot name again is not undoable by typing.
+const askToForget = Event<String>(debugLabel: "askToForget");
+const keepFriend = Event<void>(debugLabel: "keepFriend");
+const forgetFriend = Event<String>(debugLabel: "forgetFriend");
+
+/// Whose removal from the friends list is being confirmed, if anybody's.
+final forgetting = Store<String?>.accum((ctx) {
+  ctx
+    ..on(askToForget, (publicId) async* {
+      yield publicId;
+    })
+    ..on(keepFriend, (_) async* {
+      yield null;
+    })
+    ..on(forgetFriend, (_) async* {
+      yield null;
+    });
+  return null;
+}, debugLabel: "forgetting");
+
 /// The match whose removal is being confirmed, if any.
 final confirming = Store<String?>.accum((ctx) {
   ctx
@@ -157,6 +185,21 @@ final live = Store<Live>.accum((ctx) {
         // here is what everyone else will see rather than what was typed.
         final stored = await api(ctx).setNickname(me.token, name);
         yield ctx.current.copyWith(nickname: stored.nickname);
+      } on Object catch (error) {
+        noticed(ctx, humanise(error));
+      }
+    })
+    ..on(forgetFriend, (publicId) async* {
+      final me = session(ctx);
+      if (me == null) {
+        return;
+      }
+      // Dropped here as well as on the server: the friends list is fetched
+      // rather than pushed, so nothing would otherwise say it had gone until
+      // the next time the app started.
+      try {
+        await api(ctx).removeFriend(me.token, publicId);
+        yield ctx.current.withoutFriend(publicId);
       } on Object catch (error) {
         noticed(ctx, humanise(error));
       }
