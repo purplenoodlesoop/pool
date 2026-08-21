@@ -19,6 +19,10 @@ void main() {
   // phone buzzes, the page takes the touch away mid-gesture, and the cue is
   // left pointing wherever it was when the pointer stream stopped. There is
   // no text on the felt to select and nothing to offer a menu about.
+  // Before the channel is used, not after: this is a platform call, and the
+  // platform side of it does not exist until the binding is up. runApp would
+  // have done it a line later, which is a line too late.
+  WidgetsFlutterBinding.ensureInitialized();
   unawaited(BrowserContextMenu.disableContextMenu());
   runApp(const PoolApp());
 }
