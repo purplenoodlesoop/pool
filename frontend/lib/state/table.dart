@@ -179,28 +179,12 @@ const _liftSlop = 0.05;
 /// How much of the angle's history is worth keeping.
 const _trailKeep = Duration(milliseconds: 400);
 
-/// The shortest arm the cue may be swung on, in metres.
-///
-/// A drag turns the cue by its travel divided by the arm it is swung on, so a
-/// drag beginning on top of the cue ball would swing it through a right angle
-/// in a few pixels. Flooring the arm is most of what makes aiming on a phone
-/// possible: out at the rail the cue tracks the finger exactly, and in close
-/// the swing is merely damped instead of wild.
-const _minArm = 0.28;
-
 /// What separates a tap from a drag. A tap points the cue at itself, which is
 /// how the aim is thrown across the table without being dragged there.
 const _tapTravel = 0.03;
 const _tapWithin = Duration(milliseconds: 400);
 
 int _now() => DateTime.now().millisecondsSinceEpoch;
-
-/// An angle folded into (-pi, pi].
-double _wrapped(double angle) {
-  const turn = math.pi * 2;
-  final folded = angle % turn;
-  return folded > math.pi ? folded - turn : folded;
-}
 
 /// How the player is addressing the ball.
 @freezed
@@ -245,7 +229,7 @@ abstract class Cue with _$Cue {
   /// without this a long session would walk it out to where a float stops
   /// resolving small movements.
   Cue turnedBy(double radians) => copyWith(
-    aim: aim.withAngle(_wrapped(aim.angle + radians)),
+    aim: aim.withAngle(wrappedAngle(aim.angle + radians)),
     aiming: true,
   );
 
@@ -270,6 +254,10 @@ abstract class Cue with _$Cue {
 /// Aim telemetry, at about ten a second. Lossy on purpose: the opponent wants
 /// to see the cue move, not to receive every frame of it.
 const _presenceEvery = Duration(milliseconds: 100);
+
+/// How long after a shot's own duration the table gives up waiting for the
+/// animation to report itself finished.
+const _settleGrace = Duration(seconds: 2);
 
 final Store<Cue> cue = Store.accum((ctx) {
   Stream<Cue> publish(Object _) async* {
@@ -402,7 +390,7 @@ int _pointerOf(Grip grip) => switch (grip) {
 
 /// Turn the cue by however far the finger travelled around the ball.
 Cue _swung(Cue current, Swinging swing, ({Offset world, Offset pivot}) spot) {
-  final turned = _sweep(
+  final turned = sweptBy(
     pivot: spot.pivot,
     from: swing.last,
     to: spot.world,
@@ -447,30 +435,10 @@ Cue _released(Cue current, Swinging swing, Offset pivot) {
   }
   // Wrapped, or a cue lying along the -x axis would read a hair of movement
   // across the fold as most of a turn and never be given back.
-  final wobble = _wrapped(current.aim.angle - settled.angle).abs();
+  final wobble = wrappedAngle(current.aim.angle - settled.angle).abs();
   return wobble > _liftSlop
       ? current.released
       : current.aimedAt(settled.angle).released;
-}
-
-/// The angle the cue sweeps as a finger travels from [from] to [to] about
-/// [pivot], in radians.
-double _sweep({
-  required Offset pivot,
-  required Offset from,
-  required Offset to,
-}) {
-  final arm = from - pivot;
-  final reach = arm.distance;
-  if (reach < 1e-9) {
-    return 0;
-  }
-  final step = to - from;
-  // The component of the step at right angles to the arm, over the arm it was
-  // walked on. Flooring the arm damps the swing near the ball without moving
-  // where the cue points.
-  final tangential = (arm.dx * step.dy - arm.dy * step.dx) / reach;
-  return tangential / math.max(reach, _minArm);
 }
 
 Offset _onTable(Offset world, pb.MatchView match) => Offset(
@@ -535,26 +503,36 @@ final Store<Shot> shot = Store.accum((ctx) {
         final client = api(ctx);
         yield ctx.current.away;
         cueStruck(ctx, lined.aim.power);
+        // One key per request, both settled before the first attempt. That is
+        // what makes a shot safe to send again: the server recognises the
+        // repeat and hands back what it already did rather than shooting
+        // twice. A key generated per attempt would turn every retry into a
+        // second shot, which is the thing this exists to prevent.
+        final stamp = idempotencyKey();
         try {
           final held = lined.placing;
           if (held != null) {
-            await client.placeCueBall(
-              me.token,
-              matchId: match.matchId,
-              position: pb.Vec2(x: held.dx, y: held.dy),
-              idempotencyKey: idempotencyKey(),
+            await insisting(
+              () => client.placeCueBall(
+                me.token,
+                matchId: match.matchId,
+                position: pb.Vec2(x: held.dx, y: held.dy),
+                idempotencyKey: "$stamp-place",
+              ),
             );
           }
-          final outcome = await client.takeShot(
-            me.token,
-            matchId: match.matchId,
-            shot: pb.Shot(
-              angle: lined.aim.angle,
-              power: lined.aim.power,
-              spin: pb.Vec2(x: lined.aim.spin.dx, y: lined.aim.spin.dy),
-              calledPocket: lined.called,
+          final outcome = await insisting(
+            () => client.takeShot(
+              me.token,
+              matchId: match.matchId,
+              shot: pb.Shot(
+                angle: lined.aim.angle,
+                power: lined.aim.power,
+                spin: pb.Vec2(x: lined.aim.spin.dx, y: lined.aim.spin.dy),
+                calledPocket: lined.called,
+              ),
+              idempotencyKey: "$stamp-shot",
             ),
-            idempotencyKey: idempotencyKey(),
           );
           // A break that fails to drive four balls to a cushion is re-racked.
           // The table simply resets, which is indistinguishable from a glitch
@@ -583,6 +561,29 @@ final Store<Shot> shot = Store.accum((ctx) {
         yield ctx.current.holding(arrived.before);
       }
     })
+    // The felt says when a shot is done, and it is right whenever it is being
+    // painted. This says so regardless — because a shot that never ends holds
+    // the table on the state before it, and a table held there is one that
+    // reports itself as rolling, refuses every drag, and sends the next shot
+    // out at whatever angle the cue was last left at. One stuck animation
+    // should cost a few seconds of watching, not the match.
+    ..on(
+      shotArrived,
+      (arrived) async* {
+        if (arrived.shot.matchId != openMatchId(ctx)) {
+          return;
+        }
+        await Future<void>.delayed(
+          Duration(
+            milliseconds:
+                (arrived.shot.result.duration * 1000).round() +
+                _settleGrace.inMilliseconds,
+          ),
+        );
+        shotSettled(ctx);
+      },
+      concurrency: Concurrency.restart,
+    )
     ..on(shotSettled, (_) async* {
       yield ctx.current.holding(null);
     })

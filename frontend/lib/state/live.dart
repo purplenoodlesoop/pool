@@ -4,6 +4,7 @@ import "package:pool_app/gen/pool/v1/common.pb.dart" as pb;
 import "package:pool_app/gen/pool/v1/lobby.pb.dart" as lobby;
 import "package:pool_app/gen/pool/v1/play.pb.dart" as play;
 import "package:pool_app/state/app.dart";
+import "package:pool_app/state/tally.dart";
 import "package:pure/pure.dart";
 
 part "live.freezed.dart";
@@ -325,6 +326,18 @@ final live = Store<Live>.accum((ctx) {
 }, debugLabel: "live");
 
 final matches = live.select((it) => it.matches, debugLabel: "matches");
+
+/// How many matches are waiting on this player, per opponent.
+///
+/// Counted here rather than sent. The server can answer this too — it has the
+/// same matches — but then there are two answers, and the one on the friend
+/// list is a photograph: nothing re-fetches a friend list, so it went on
+/// claiming a game was waiting for hours after that game had been won. A
+/// count taken from the list the player is looking at cannot disagree with it.
+final Store<Map<String, int>> awaiting = Store.derive(
+  (source) => tallyAwaiting(matches(source), myWords(source)),
+  debugLabel: "awaiting",
+);
 
 /// This player's nickname, and the name to show for them anywhere.
 final myNickname = live.select((it) => it.nickname, debugLabel: "myNickname");

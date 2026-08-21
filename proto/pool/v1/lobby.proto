@@ -28,9 +28,13 @@ message Friend {
   string public_id = 1;
   // Display only, and empty when unset. Never used to find anybody.
   string nickname = 3;
-  // Convenience for the friend list: whether a match with them is waiting on
-  // this player.
-  uint32 matches_awaiting_you = 2;
+  // Reserved: how many matches were waiting on this player used to be sent
+  // here. It is a count over the match list, and the client already holds the
+  // whole match list — so a copy computed on the server is a second answer to
+  // a question that already has one, and it goes stale the moment a game ends
+  // because nothing re-fetches a friend list. Derived on the client instead.
+  reserved 2;
+  reserved "matches_awaiting_you";
 }
 
 message ListFriendsRequest {}

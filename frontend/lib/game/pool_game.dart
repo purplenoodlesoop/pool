@@ -17,8 +17,17 @@ import "package:pool_app/gen/pool/v1/play.pb.dart" as play;
 /// foreshortened. There is no perspective camera: an orthographic view keeps
 /// the geometry honest, so what a player aims at is exactly what they hit.
 class PoolGame extends FlameGame {
-  PoolGame({required this.onShotEvents, required this.onShotFinished})
-    : _numerals = _buildNumerals();
+  PoolGame({
+    required this.onShotEvents,
+    required this.onShotFinished,
+    DateTime Function() now = DateTime.now,
+  }) : _now = now,
+       _numerals = _buildNumerals();
+
+  /// The clock a shot's position is read against. Injectable because the
+  /// interesting cases are the ones where wall time and frame time disagree,
+  /// and those cannot be reproduced by waiting.
+  final DateTime Function() _now;
 
   /// Called with the events crossed in a frame, so the caller can play them.
   final void Function(List<pb.Event> events) onShotEvents;
@@ -59,6 +68,7 @@ class PoolGame extends FlameGame {
 
   void playShot(pb.ShotResult result) {
     _playback = Playback.start(Trajectory.fromResult(result));
+    _playbackSince = _now();
     presence = null;
   }
 
@@ -71,14 +81,25 @@ class PoolGame extends FlameGame {
   /// until its outcome is shown, and by then it is no longer an animation.
   bool get isAnimating => !(_playback?.finished ?? true);
 
-  /// The longest slice of a shot one frame may advance.
+  /// The longest slice of a shot one frame may advance, and how far behind the
+  /// clock a shot may fall before it stops being caught up and is simply
+  /// resynchronised.
   ///
-  /// A browser stops painting a window it considers hidden — backgrounded,
-  /// occluded, another desktop — and then delivers a single enormous frame
-  /// when it comes back. Stepping a whole shot in that frame would show the
-  /// outcome instead of the shot, which is exactly what an opponent watching
-  /// from a second window must not get. Capped, the shot simply plays late.
+  /// A shot's position is wall-clock, not the sum of the frames the browser
+  /// happened to hand over. A hidden window is not painted and then delivers
+  /// one enormous frame; a phone in a pocket delivers none at all. Summing
+  /// frames means a shot nobody watched never reaches its end — and a shot
+  /// that never ends leaves the table rolling, which is a table that refuses
+  /// to be aimed, with a cue still pointing wherever it last did.
+  ///
+  /// So: catch up smoothly through a hitch, and jump outright past an absence.
+  /// The time really did pass, and a shot that resolved while the phone was in
+  /// a pocket is not something to replay — it is something to have missed.
   static const _maxStep = 1 / 20;
+  static const _resyncAfter = 1.5;
+
+  /// When the shot now playing was started, by the clock.
+  DateTime? _playbackSince;
 
   /// The projection in force, for hit-testing from the widget layer. Both
   /// sides must agree or aiming drifts from the felt.
@@ -96,11 +117,24 @@ class PoolGame extends FlameGame {
   void update(double dt) {
     super.update(dt);
     final current = _playback;
-    if (current == null || current.finished) {
+    final since = _playbackSince;
+    if (current == null || since == null || current.finished) {
       return;
     }
-    final stepped = current.advance(math.min(dt, _maxStep));
-    if (stepped.crossed.isNotEmpty) {
+    // Where the shot ought to be, against where it is.
+    final clock = _now().difference(since).inMicroseconds / 1e6;
+    final behind = clock - current.elapsed;
+    if (behind <= 0) {
+      return;
+    }
+    final resyncing = behind > _resyncAfter;
+    final stepped = current.advance(
+      resyncing ? behind : math.min(behind, _maxStep),
+    );
+    // Contacts crossed while nobody was looking are not played: a shot that
+    // resolved in a pocket comes back as one silent jump, not as every
+    // collision it ever made arriving at once.
+    if (!resyncing && stepped.crossed.isNotEmpty) {
       onShotEvents(stepped.crossed);
     }
     _playback = stepped.next;

@@ -333,6 +333,7 @@ class _FriendTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = Caffeine.of(context);
     final asking = context.state(forgetting) == friend.publicId;
+    final waiting = context.state(awaiting)[friend.publicId] ?? 0;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Column(
@@ -345,7 +346,7 @@ class _FriendTile extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ),
-              if (friend.matchesAwaitingYou > 0)
+              if (waiting > 0)
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -356,7 +357,7 @@ class _FriendTile extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    "${friend.matchesAwaitingYou}",
+                    "$waiting",
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,

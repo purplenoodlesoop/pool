@@ -222,6 +222,41 @@ String idempotencyKey() => DateTime.now().microsecondsSinceEpoch.toString();
 ///
 /// Reading it off the end of `toString` — which is what this used to do —
 /// lands inside the trailers map and shows the player "{})".
+/// Whether a failure was the request not arriving, rather than the server
+/// refusing it.
+///
+/// The server answers everything with a gRPC status, its failures included
+/// (SPEC §8), so a reply carrying none did not come from the server. That is
+/// what package:grpc reports as UNKNOWN — with a guess about CORS, which it
+/// reliably is not — when the browser hands it back an HTTP status of zero,
+/// and what it reports as UNAVAILABLE when a connection never opened at all.
+/// Both mean the same thing: nothing was decided, so it is safe to ask again.
+bool isTransport(Object error) =>
+    error is GrpcError &&
+    (error.code == StatusCode.unknown ||
+        error.code == StatusCode.unavailable);
+
+/// Repeat [attempt] while it keeps failing for reasons that are not its own.
+///
+/// Only transport failures are retried, and only a request that may safely be
+/// repeated should be passed here — which means one carrying an idempotency
+/// key, generated once by the caller so that every attempt is the same
+/// request and the server can recognise it as such.
+Future<T> insisting<T>(Future<T> Function() attempt, {int times = 3}) async {
+  var wait = const Duration(milliseconds: 250);
+  for (var n = 1; ; n++) {
+    try {
+      return await attempt();
+    } on Object catch (error) {
+      if (n >= times || !isTransport(error)) {
+        rethrow;
+      }
+      await Future<void>.delayed(wait);
+      wait *= 2;
+    }
+  }
+}
+
 String humanise(Object error) => switch (error) {
   // Every reply the server sends carries a gRPC status, its failures included
   // (SPEC §8). So a reply without one did not come from the server: something
@@ -229,7 +264,7 @@ String humanise(Object error) => switch (error) {
   // nothing answered at all. package:grpc's own wording for this guesses at
   // CORS, which is the one thing it is reliably not, and it sends whoever
   // reads it looking in the wrong place.
-  GrpcError(code: StatusCode.unavailable) =>
+  GrpcError() when isTransport(error) =>
     "No answer from the table. The connection dropped, or something between "
         "this app and the server turned the request away.",
   GrpcError(:final String message) => message,

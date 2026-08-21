@@ -146,3 +146,43 @@ double _cushionDistance(Offset from, Offset direction) {
   consider(TableGeometry.length - r - from.dy, direction.dy);
   return best.isFinite ? best : 0;
 }
+
+/// The shortest arm the cue may be swung on, in metres.
+///
+/// A drag turns the cue by its travel divided by the arm it is swung on, so a
+/// drag beginning on top of the cue ball would swing it through a right angle
+/// in a few pixels. Flooring the arm is most of what makes aiming on a phone
+/// possible: out at the rail the cue tracks the finger exactly, and in close
+/// the swing is merely damped instead of wild.
+const minArm = 0.28;
+
+/// The angle the cue sweeps as a finger travels from [from] to [to] about
+/// [pivot], in radians.
+double sweptBy({
+  required Offset pivot,
+  required Offset from,
+  required Offset to,
+}) {
+  final arm = from - pivot;
+  final reach = arm.distance;
+  if (reach < 1e-9) {
+    return 0;
+  }
+  final step = to - from;
+  // The component of the step at right angles to the arm, over the arm it was
+  // walked on. Flooring the arm damps the swing near the ball without moving
+  // where the cue points.
+  final tangential = (arm.dx * step.dy - arm.dy * step.dx) / reach;
+  return tangential / math.max(reach, minArm);
+}
+
+/// An angle folded into (-pi, pi].
+///
+/// The aim accumulates over a drag rather than being read off the finger, so
+/// without this a long session walks it out to where a float stops resolving
+/// small movements.
+double wrappedAngle(double angle) {
+  const turn = math.pi * 2;
+  final folded = angle % turn;
+  return folded > math.pi ? folded - turn : folded;
+}

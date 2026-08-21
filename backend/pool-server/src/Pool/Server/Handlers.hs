@@ -161,26 +161,22 @@ viewFor ctx m = viewAs ctx.env m ctx.caller
 
 -- * Lobby
 
+-- | Who this player knows, and what to call them.
+--
+-- How many of their matches are waiting on this player is deliberately not
+-- here. It is a count over the match list, which the client already has in
+-- full; sending a second answer to a question that is already answered means
+-- the two can disagree, and they do — nothing re-fetches a friend list, so the
+-- count sat there claiming a game was waiting for hours after it had been won.
 listFriends :: Ctx -> PL.ListFriendsRequest -> Result PL.ListFriendsResponse
 listFriends ctx _ = do
   friends <- ctx.env.db.friendsOf ctx.caller
-  matches <- ctx.env.db.matchesFor ctx.caller
-  let waiting f =
-        length
-          [ ()
-          | m <- matches
-          , not m.dismissed
-          , not (finished m)
-          , playerOnSide m m.state.msTurn == ctx.caller
-          , opponentOf m ctx.caller == f
-          ]
   names <- ctx.env.db.nicknamesOf friends
   ok $
     defMessage
       & LF.friends
         .~ [ defMessage
                & LF.publicId .~ unPlayerId f
-               & LF.matchesAwaitingYou .~ fromIntegral (waiting f)
                & LF.nickname .~ Map.findWithDefault "" f names
            | f <- friends
            ]

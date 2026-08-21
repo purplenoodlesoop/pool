@@ -426,6 +426,19 @@ Everything is retained forever.
   Leckie & Greenspan papers, not ported from their code.
 - Rules engine: exhaustive unit tests over foul and win conditions.
 - `buf` lint/format/breaking; `ai_dart_linter` clean; Dart unit tests.
+- **The client's tests run inside the build that produces the bundle**, not
+  beside it. Deploying is the only path that makes a bundle, so that is the
+  only place the check is worth anything: a suite that passes somewhere else
+  can be green while the thing being uploaded is not.
+- **What is tested on the client is what cannot be seen by looking.** The
+  screen shows a wrong number the same way it shows a right one, so the parts
+  worth testing are the ones where the answer is arithmetic rather than
+  appearance: how far a drag turns the cue and at what arm, that an angle
+  accumulated over a drag stays inside one turn, how many matches are waiting
+  on a player, and — above all — that a shot reaches its end no matter how the
+  frames arrived, since a shot that never ends silently disables aiming.
+  Timing is injected rather than waited for, because the interesting cases are
+  the ones where wall time and frame time disagree.
 - **No Flutter integration or e2e tests** — headless Chrome under Nix costs more
   than it returns, and that budget goes to physics properties instead.
 

@@ -41,6 +41,17 @@ let
     # same reason pubspec.lock.json is committed. `nix run .#codegen` refreshes
     # them, and forgetting to is a compile error rather than a silent drift —
     # a model whose fields have changed no longer matches its generated mixin.
+
+    # The bundle that ships is the bundle whose tests passed. Deploying is the
+    # only path that produces one, so this is the only place the check is worth
+    # anything — a suite that is run somewhere else can be green while the
+    # thing being uploaded is not.
+    doCheck = true;
+    checkPhase = ''
+      runHook preCheck
+      flutter test
+      runHook postCheck
+    '';
   };
 in
 {
