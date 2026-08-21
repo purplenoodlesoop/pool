@@ -559,4 +559,264 @@ as Offset?,
 
 }
 
+/// @nodoc
+mixin _$AimSample {
+
+ int get atMs; double get angle;
+/// Create a copy of AimSample
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$AimSampleCopyWith<AimSample> get copyWith => _$AimSampleCopyWithImpl<AimSample>(this as AimSample, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is AimSample&&(identical(other.atMs, atMs) || other.atMs == atMs)&&(identical(other.angle, angle) || other.angle == angle));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,atMs,angle);
+
+@override
+String toString() {
+  return 'AimSample(atMs: $atMs, angle: $angle)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $AimSampleCopyWith<$Res>  {
+  factory $AimSampleCopyWith(AimSample value, $Res Function(AimSample) _then) = _$AimSampleCopyWithImpl;
+@useResult
+$Res call({
+ int atMs, double angle
+});
+
+
+
+
+}
+/// @nodoc
+class _$AimSampleCopyWithImpl<$Res>
+    implements $AimSampleCopyWith<$Res> {
+  _$AimSampleCopyWithImpl(this._self, this._then);
+
+  final AimSample _self;
+  final $Res Function(AimSample) _then;
+
+/// Create a copy of AimSample
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? atMs = null,Object? angle = null,}) {
+  return _then(_self.copyWith(
+atMs: null == atMs ? _self.atMs : atMs // ignore: cast_nullable_to_non_nullable
+as int,angle: null == angle ? _self.angle : angle // ignore: cast_nullable_to_non_nullable
+as double,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [AimSample].
+extension AimSamplePatterns on AimSample {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _AimSample value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _AimSample() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _AimSample value)  $default,){
+final _that = this;
+switch (_that) {
+case _AimSample():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _AimSample value)?  $default,){
+final _that = this;
+switch (_that) {
+case _AimSample() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int atMs,  double angle)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _AimSample() when $default != null:
+return $default(_that.atMs,_that.angle);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int atMs,  double angle)  $default,) {final _that = this;
+switch (_that) {
+case _AimSample():
+return $default(_that.atMs,_that.angle);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int atMs,  double angle)?  $default,) {final _that = this;
+switch (_that) {
+case _AimSample() when $default != null:
+return $default(_that.atMs,_that.angle);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class _AimSample implements AimSample {
+  const _AimSample({required this.atMs, required this.angle});
+  
+
+@override final  int atMs;
+@override final  double angle;
+
+/// Create a copy of AimSample
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$AimSampleCopyWith<_AimSample> get copyWith => __$AimSampleCopyWithImpl<_AimSample>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _AimSample&&(identical(other.atMs, atMs) || other.atMs == atMs)&&(identical(other.angle, angle) || other.angle == angle));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,atMs,angle);
+
+@override
+String toString() {
+  return 'AimSample(atMs: $atMs, angle: $angle)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$AimSampleCopyWith<$Res> implements $AimSampleCopyWith<$Res> {
+  factory _$AimSampleCopyWith(_AimSample value, $Res Function(_AimSample) _then) = __$AimSampleCopyWithImpl;
+@override @useResult
+$Res call({
+ int atMs, double angle
+});
+
+
+
+
+}
+/// @nodoc
+class __$AimSampleCopyWithImpl<$Res>
+    implements _$AimSampleCopyWith<$Res> {
+  __$AimSampleCopyWithImpl(this._self, this._then);
+
+  final _AimSample _self;
+  final $Res Function(_AimSample) _then;
+
+/// Create a copy of AimSample
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? atMs = null,Object? angle = null,}) {
+  return _then(_AimSample(
+atMs: null == atMs ? _self.atMs : atMs // ignore: cast_nullable_to_non_nullable
+as int,angle: null == angle ? _self.angle : angle // ignore: cast_nullable_to_non_nullable
+as double,
+  ));
+}
+
+
+}
+
 // dart format on

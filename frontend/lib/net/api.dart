@@ -29,8 +29,28 @@ final class PoolApi {
   final play.PlayClient _play;
   final String buildId;
 
+  /// How long a request may take before it is given up on.
+  ///
+  /// A mobile connection does not usually fail: it stops. The socket stays
+  /// open, nothing arrives, and without a deadline the app waits on it until
+  /// the operating system loses interest — which can be minutes. Everything
+  /// waiting behind that request waits too: a shot stays sending and its
+  /// button stays disabled, and a catch-up stays pending with the whole
+  /// subscription paused behind it.
+  static const _patience = Duration(seconds: 20);
+
   CallOptions _options([String? token]) => CallOptions(
+    timeout: _patience,
     metadata: <String, String>{"x-pool-build": buildId, "x-pool-token": ?token},
+  );
+
+  /// The subscription is meant to stay open for as long as the app is, so it
+  /// is the one call with no deadline. What stands in for one is silence: the
+  /// server speaks every twenty seconds whether or not it has anything to say,
+  /// so a stream that has said nothing for far longer than that is not quiet,
+  /// it is gone.
+  CallOptions _held(String token) => CallOptions(
+    metadata: <String, String>{"x-pool-build": buildId, "x-pool-token": token},
   );
 
   Future<void> close() => _channel.shutdown();
@@ -126,7 +146,7 @@ final class PoolApi {
   /// Re-subscribing replays current state, so a dropped connection needs no
   /// recovery beyond calling this again.
   ResponseStream<play.SubscribeResponse> subscribe(String token) =>
-      _play.subscribe(play.SubscribeRequest(), options: _options(token));
+      _play.subscribe(play.SubscribeRequest(), options: _held(token));
 
   Future<play.TakeShotResponse> takeShot(
     String token, {

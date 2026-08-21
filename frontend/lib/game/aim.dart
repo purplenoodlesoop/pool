@@ -186,3 +186,69 @@ double wrappedAngle(double angle) {
   final folded = angle % turn;
   return folded > math.pi ? folded - turn : folded;
 }
+
+/// One reading of where the cue pointed, and when.
+///
+/// Kept for the length of a drag so that a finger leaving the glass can be
+/// told from a finger aiming with it. Nothing else distinguishes them: a
+/// fingertip rolls as it lifts, and those last pixels arrive as ordinary
+/// movement, no different from the movement before them except in when it
+/// happened.
+@freezed
+abstract class AimSample with _$AimSample {
+  const factory AimSample({required int atMs, required double angle}) =
+      _AimSample;
+}
+
+/// How long the cue must have been settled before the angle it settled at is
+/// believed, and how far it may have turned in that time and still be taken
+/// for the roll of a fingertip rather than for aiming.
+const liftGuard = Duration(milliseconds: 130);
+const liftSlop = 0.05;
+
+/// How far a finger may travel and still count as having stayed put.
+///
+/// Only distance, never duration. A touch that goes nowhere is a player
+/// pointing at something, and they are entitled to take as long over it as
+/// they like — timing it out meant a deliberate tap did nothing whatsoever,
+/// leaving the cue at whatever it last pointed at, which at the start of a
+/// match is straight up the table.
+const tapTravel = 0.03;
+
+/// Where a finished drag leaves the cue pointing.
+///
+/// [angle] is where the cue is now, having been swung during the drag;
+/// [travelled] is how far the finger went; [from] is where it went down and
+/// [pivot] is the cue ball, both in table space; [trail] is the angle's recent
+/// history, oldest first.
+double aimAfterDrag({
+  required double angle,
+  required double travelled,
+  required Offset from,
+  required Offset pivot,
+  required List<AimSample> trail,
+  required int nowMs,
+}) {
+  if (travelled < tapTravel) {
+    // It pointed rather than swung.
+    final delta = from - pivot;
+    return delta.distance < TableGeometry.ballRadius
+        ? angle
+        : math.atan2(delta.dy, delta.dx);
+  }
+  // Where the cue was before the finger began to leave. Only a small turn is
+  // given back; a player lifting mid-sweep meant the sweep.
+  AimSample? settled;
+  for (final sample in trail) {
+    if (nowMs - sample.atMs >= liftGuard.inMilliseconds) {
+      settled = sample;
+    }
+  }
+  if (settled == null) {
+    return angle;
+  }
+  // Wrapped, or a cue lying along the -x axis would read a hair of movement
+  // across the fold as most of a turn and never be given back.
+  final wobble = wrappedAngle(angle - settled.angle).abs();
+  return wobble > liftSlop ? angle : settled.angle;
+}

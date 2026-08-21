@@ -424,6 +424,11 @@ Everything is retained forever.
   environment: identical shots run through both simulators must agree within
   tolerance. The Haskell implementation is written from the Han and
   Leckie & Greenspan papers, not ported from their code.
+  **Not built.** Written here as intent and never implemented, and a
+  specification that describes tests which do not exist is worse than one that
+  admits the gap — it is read as coverage. What stands in for it today is the
+  property suite above; nothing cross-checks the physics against a second
+  independent implementation.
 - Rules engine: exhaustive unit tests over foul and win conditions.
 - `buf` lint/format/breaking; `ai_dart_linter` clean; Dart unit tests.
 - **The client's tests run inside the build that produces the bundle**, not

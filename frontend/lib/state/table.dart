@@ -1,4 +1,3 @@
-import "dart:math" as math;
 import "dart:ui" show Offset;
 
 import "package:caffeine/caffeine.dart";
@@ -132,19 +131,6 @@ abstract class Touch with _$Touch {
   const factory Touch({required int pointer, required Offset at}) = _Touch;
 }
 
-/// One reading of where the cue pointed, and when.
-///
-/// Kept for the length of a drag so that a finger leaving the glass can be
-/// told from a finger aiming with it. Nothing else distinguishes them: a
-/// fingertip rolls as it lifts, and those last pixels arrive as ordinary
-/// movement, indistinguishable from the movement before them except in when
-/// they happened.
-@freezed
-abstract class AimSample with _$AimSample {
-  const factory AimSample({required int atMs, required double angle}) =
-      _AimSample;
-}
-
 /// What a finger on the felt is doing.
 @freezed
 sealed class Grip with _$Grip {
@@ -167,22 +153,8 @@ sealed class Grip with _$Grip {
   }) = Swinging;
 }
 
-/// How long the cue has to have been settled before the angle it settled at is
-/// believed, and how far it may have turned in that time and still be taken
-/// for the roll of a fingertip rather than for aiming.
-///
-/// Only a small final turn is undone. A player sweeping the cue round and
-/// lifting mid-sweep meant the sweep, and keeps it.
-const _liftGuard = Duration(milliseconds: 130);
-const _liftSlop = 0.05;
-
 /// How much of the angle's history is worth keeping.
 const _trailKeep = Duration(milliseconds: 400);
-
-/// What separates a tap from a drag. A tap points the cue at itself, which is
-/// how the aim is thrown across the table without being dragged there.
-const _tapTravel = 0.03;
-const _tapWithin = Duration(milliseconds: 400);
 
 int _now() => DateTime.now().millisecondsSinceEpoch;
 
@@ -410,36 +382,21 @@ Cue _swung(Cue current, Swinging swing, ({Offset world, Offset pivot}) spot) {
   );
 }
 
-/// The finger is off the felt. Decide what it meant.
-Cue _released(Cue current, Swinging swing, Offset pivot) {
-  final at = _now();
-  final tapped =
-      swing.travelled < _tapTravel &&
-      at - swing.sinceMs < _tapWithin.inMilliseconds;
-  if (tapped) {
-    final delta = swing.from - pivot;
-    return delta.distance < TableGeometry.ballRadius
-        ? current.released
-        : current.aimedAt(math.atan2(delta.dy, delta.dx)).released;
-  }
-  // Where the cue was pointing before the finger began to leave. Only a small
-  // last-moment turn is given back; a real sweep is what the player meant.
-  AimSample? settled;
-  for (final sample in swing.trail) {
-    if (at - sample.atMs >= _liftGuard.inMilliseconds) {
-      settled = sample;
-    }
-  }
-  if (settled == null) {
-    return current.released;
-  }
-  // Wrapped, or a cue lying along the -x axis would read a hair of movement
-  // across the fold as most of a turn and never be given back.
-  final wobble = wrappedAngle(current.aim.angle - settled.angle).abs();
-  return wobble > _liftSlop
-      ? current.released
-      : current.aimedAt(settled.angle).released;
-}
+/// The finger is off the felt. What that meant is decided in one place,
+/// beside the rest of the aim geometry, where it can be tested without a
+/// table to drag on.
+Cue _released(Cue current, Swinging swing, Offset pivot) => current
+    .aimedAt(
+      aimAfterDrag(
+        angle: current.aim.angle,
+        travelled: swing.travelled,
+        from: swing.from,
+        pivot: pivot,
+        trail: swing.trail,
+        nowMs: _now(),
+      ),
+    )
+    .released;
 
 Offset _onTable(Offset world, pb.MatchView match) => Offset(
   world.dx.clamp(

@@ -75,6 +75,44 @@ prop_legalPotContinuesAndAssignsGroup = withTests 1 $ property $ do
   msTurn (vState v) === Breaker
   msPhase (vState v) === Assigned Breaker Solids
 
+-- | The commonest thing that happens in a game, and the one nothing checked:
+-- a legal shot that pots nothing hands the table over, without a foul and
+-- without ball in hand.
+prop_aCleanMissPassesTheTurn :: Property
+prop_aCleanMissPassesTheTurn = withTests 1 $ property $ do
+  let st = openMatch {msPhase = Assigned Breaker Solids}
+      res = resultOf (msBalls st) [BallBall cueBall 3, BallCushion 3]
+      v = applyShot st plainShot res
+  annotateShow v
+  vFouls v === []
+  vOutcome v === TurnPasses
+  msTurn (vState v) === Opponent
+  assert (not (msBallInHand (vState v)))
+  msPhase (vState v) === Assigned Breaker Solids
+
+-- | And it keeps changing hands: two clean misses in a row come back round.
+prop_theTurnKeepsChangingHands :: Property
+prop_theTurnKeepsChangingHands = withTests 1 $ property $ do
+  let st = openMatch {msPhase = Assigned Breaker Solids}
+      miss who balls = resultOf balls [BallBall cueBall who, BallCushion who]
+      first = applyShot st plainShot (miss 3 (msBalls st))
+      second = applyShot (vState first) plainShot (miss 11 (msBalls (vState first)))
+  annotateShow (first, second)
+  msTurn (vState first) === Opponent
+  msTurn (vState second) === Breaker
+
+-- | A foul hands over the table and the ball with it, wherever it happened.
+prop_aFoulGivesBallInHand :: Property
+prop_aFoulGivesBallInHand = withTests 1 $ property $ do
+  let st = openMatch {msPhase = Assigned Breaker Solids}
+      res = resultOf (msBalls st) [BallCushion cueBall]
+      v = applyShot st plainShot res
+  annotateShow v
+  vOutcome v === FoulAgainst Breaker
+  msTurn (vState v) === Opponent
+  assert (msBallInHand (vState v))
+  assert (not (msBehindHeadString (vState v)))
+
 prop_hittingTheWrongGroupIsAFoul :: Property
 prop_hittingTheWrongGroupIsAFoul = withTests 1 $ property $ do
   let st = openMatch {msPhase = Assigned Breaker Solids}
@@ -159,6 +197,9 @@ tests =
       , ("missing everything is a foul", prop_missingEverythingIsAFoul)
       , ("no rail after contact is a foul", prop_noRailAfterContactIsAFoul)
       , ("legal pot continues and assigns a group", prop_legalPotContinuesAndAssignsGroup)
+      , ("a clean miss passes the turn", prop_aCleanMissPassesTheTurn)
+      , ("the turn keeps changing hands", prop_theTurnKeepsChangingHands)
+      , ("a foul gives ball in hand", prop_aFoulGivesBallInHand)
       , ("hitting the wrong group is a foul", prop_hittingTheWrongGroupIsAFoul)
       , ("potting the eight early loses", prop_pottingTheEightEarlyLoses)
       , ("the called eight wins", prop_calledEightWins)
