@@ -620,9 +620,7 @@ as List<AimSample>,
 /// @nodoc
 mixin _$Cue {
 
- Aim get aim;/// Whether this shot has been lined up, which is what puts the cue and
-/// the aiming line on the felt.
- bool get aiming;/// Where the cue ball is being put, while the player has it in hand.
+ Aim get aim;/// Where the cue ball is being put, while the player has it in hand.
  Offset? get placing;/// What the player's finger is doing, if anything.
 ///
 /// Having ball in hand must not cost you the ability to aim, which is
@@ -641,16 +639,16 @@ $CueCopyWith<Cue> get copyWith => _$CueCopyWithImpl<Cue>(this as Cue, _$identity
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Cue&&(identical(other.aim, aim) || other.aim == aim)&&(identical(other.aiming, aiming) || other.aiming == aiming)&&(identical(other.placing, placing) || other.placing == placing)&&(identical(other.grip, grip) || other.grip == grip)&&(identical(other.called, called) || other.called == called));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Cue&&(identical(other.aim, aim) || other.aim == aim)&&(identical(other.placing, placing) || other.placing == placing)&&(identical(other.grip, grip) || other.grip == grip)&&(identical(other.called, called) || other.called == called));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,aim,aiming,placing,grip,called);
+int get hashCode => Object.hash(runtimeType,aim,placing,grip,called);
 
 @override
 String toString() {
-  return 'Cue(aim: $aim, aiming: $aiming, placing: $placing, grip: $grip, called: $called)';
+  return 'Cue(aim: $aim, placing: $placing, grip: $grip, called: $called)';
 }
 
 
@@ -661,7 +659,7 @@ abstract mixin class $CueCopyWith<$Res>  {
   factory $CueCopyWith(Cue value, $Res Function(Cue) _then) = _$CueCopyWithImpl;
 @useResult
 $Res call({
- Aim aim, bool aiming, Offset? placing, Grip grip, int? called
+ Aim aim, Offset? placing, Grip grip, int? called
 });
 
 
@@ -678,11 +676,10 @@ class _$CueCopyWithImpl<$Res>
 
 /// Create a copy of Cue
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? aim = null,Object? aiming = null,Object? placing = freezed,Object? grip = null,Object? called = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? aim = null,Object? placing = freezed,Object? grip = null,Object? called = freezed,}) {
   return _then(_self.copyWith(
 aim: null == aim ? _self.aim : aim // ignore: cast_nullable_to_non_nullable
-as Aim,aiming: null == aiming ? _self.aiming : aiming // ignore: cast_nullable_to_non_nullable
-as bool,placing: freezed == placing ? _self.placing : placing // ignore: cast_nullable_to_non_nullable
+as Aim,placing: freezed == placing ? _self.placing : placing // ignore: cast_nullable_to_non_nullable
 as Offset?,grip: null == grip ? _self.grip : grip // ignore: cast_nullable_to_non_nullable
 as Grip,called: freezed == called ? _self.called : called // ignore: cast_nullable_to_non_nullable
 as int?,
@@ -788,10 +785,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Aim aim,  bool aiming,  Offset? placing,  Grip grip,  int? called)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Aim aim,  Offset? placing,  Grip grip,  int? called)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Cue() when $default != null:
-return $default(_that.aim,_that.aiming,_that.placing,_that.grip,_that.called);case _:
+return $default(_that.aim,_that.placing,_that.grip,_that.called);case _:
   return orElse();
 
 }
@@ -809,10 +806,10 @@ return $default(_that.aim,_that.aiming,_that.placing,_that.grip,_that.called);ca
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Aim aim,  bool aiming,  Offset? placing,  Grip grip,  int? called)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Aim aim,  Offset? placing,  Grip grip,  int? called)  $default,) {final _that = this;
 switch (_that) {
 case _Cue():
-return $default(_that.aim,_that.aiming,_that.placing,_that.grip,_that.called);case _:
+return $default(_that.aim,_that.placing,_that.grip,_that.called);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -829,10 +826,10 @@ return $default(_that.aim,_that.aiming,_that.placing,_that.grip,_that.called);ca
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Aim aim,  bool aiming,  Offset? placing,  Grip grip,  int? called)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Aim aim,  Offset? placing,  Grip grip,  int? called)?  $default,) {final _that = this;
 switch (_that) {
 case _Cue() when $default != null:
-return $default(_that.aim,_that.aiming,_that.placing,_that.grip,_that.called);case _:
+return $default(_that.aim,_that.placing,_that.grip,_that.called);case _:
   return null;
 
 }
@@ -844,13 +841,10 @@ return $default(_that.aim,_that.aiming,_that.placing,_that.grip,_that.called);ca
 
 
 class _Cue extends Cue {
-  const _Cue({required this.aim, required this.aiming, required this.placing, required this.grip, required this.called}): super._();
+  const _Cue({required this.aim, required this.placing, required this.grip, required this.called}): super._();
   
 
 @override final  Aim aim;
-/// Whether this shot has been lined up, which is what puts the cue and
-/// the aiming line on the felt.
-@override final  bool aiming;
 /// Where the cue ball is being put, while the player has it in hand.
 @override final  Offset? placing;
 /// What the player's finger is doing, if anything.
@@ -873,16 +867,16 @@ _$CueCopyWith<_Cue> get copyWith => __$CueCopyWithImpl<_Cue>(this, _$identity);
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Cue&&(identical(other.aim, aim) || other.aim == aim)&&(identical(other.aiming, aiming) || other.aiming == aiming)&&(identical(other.placing, placing) || other.placing == placing)&&(identical(other.grip, grip) || other.grip == grip)&&(identical(other.called, called) || other.called == called));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Cue&&(identical(other.aim, aim) || other.aim == aim)&&(identical(other.placing, placing) || other.placing == placing)&&(identical(other.grip, grip) || other.grip == grip)&&(identical(other.called, called) || other.called == called));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,aim,aiming,placing,grip,called);
+int get hashCode => Object.hash(runtimeType,aim,placing,grip,called);
 
 @override
 String toString() {
-  return 'Cue(aim: $aim, aiming: $aiming, placing: $placing, grip: $grip, called: $called)';
+  return 'Cue(aim: $aim, placing: $placing, grip: $grip, called: $called)';
 }
 
 
@@ -893,7 +887,7 @@ abstract mixin class _$CueCopyWith<$Res> implements $CueCopyWith<$Res> {
   factory _$CueCopyWith(_Cue value, $Res Function(_Cue) _then) = __$CueCopyWithImpl;
 @override @useResult
 $Res call({
- Aim aim, bool aiming, Offset? placing, Grip grip, int? called
+ Aim aim, Offset? placing, Grip grip, int? called
 });
 
 
@@ -910,11 +904,10 @@ class __$CueCopyWithImpl<$Res>
 
 /// Create a copy of Cue
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? aim = null,Object? aiming = null,Object? placing = freezed,Object? grip = null,Object? called = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? aim = null,Object? placing = freezed,Object? grip = null,Object? called = freezed,}) {
   return _then(_Cue(
 aim: null == aim ? _self.aim : aim // ignore: cast_nullable_to_non_nullable
-as Aim,aiming: null == aiming ? _self.aiming : aiming // ignore: cast_nullable_to_non_nullable
-as bool,placing: freezed == placing ? _self.placing : placing // ignore: cast_nullable_to_non_nullable
+as Aim,placing: freezed == placing ? _self.placing : placing // ignore: cast_nullable_to_non_nullable
 as Offset?,grip: null == grip ? _self.grip : grip // ignore: cast_nullable_to_non_nullable
 as Grip,called: freezed == called ? _self.called : called // ignore: cast_nullable_to_non_nullable
 as int?,

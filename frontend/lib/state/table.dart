@@ -156,6 +156,27 @@ sealed class Grip with _$Grip {
 /// How much of the angle's history is worth keeping.
 const _trailKeep = Duration(milliseconds: 400);
 
+/// The aim each table was left lined up at.
+///
+/// Deliberately not one of the stores the table screen forks: this one has to
+/// outlive the scope that is created when a match is opened and destroyed when
+/// it is left. Without it, stepping back to the lobby returns the cue to its
+/// default of straight up the table — and on a phone that step is not always
+/// deliberate, since a sideways drag near the edge of the screen is also how
+/// Android is told to go back. The shot that follows goes straight up, and
+/// nothing on screen ever said the aim had gone.
+const aimTaken = Event<({String matchId, Aim aim})>(debugLabel: "aimTaken");
+
+final Store<Map<String, Aim>> rememberedAims = Store.accum((ctx) {
+  ctx.on(aimTaken, (it) async* {
+    yield Map<String, Aim>.unmodifiable(<String, Aim>{
+      ...ctx.current,
+      it.matchId: it.aim,
+    });
+  });
+  return const <String, Aim>{};
+}, debugLabel: "rememberedAims");
+
 int _now() => DateTime.now().millisecondsSinceEpoch;
 
 /// How the player is addressing the ball.
@@ -165,10 +186,6 @@ abstract class Cue with _$Cue {
 
   const factory Cue({
     required Aim aim,
-
-    /// Whether this shot has been lined up, which is what puts the cue and
-    /// the aiming line on the felt.
-    required bool aiming,
 
     /// Where the cue ball is being put, while the player has it in hand.
     required Offset? placing,
@@ -187,23 +204,19 @@ abstract class Cue with _$Cue {
 
   static const down = Cue(
     aim: Aim(),
-    aiming: false,
     placing: null,
     grip: Grip.none(),
     called: null,
   );
 
-  Cue aimedAt(double angle) =>
-      copyWith(aim: aim.withAngle(angle), aiming: true);
+  Cue aimedAt(double angle) => copyWith(aim: aim.withAngle(angle));
 
   /// Swing the cue by [radians], wrapped back into a single turn. The angle
   /// accumulates over a drag rather than being read off the finger, so
   /// without this a long session would walk it out to where a float stops
   /// resolving small movements.
-  Cue turnedBy(double radians) => copyWith(
-    aim: aim.withAngle(wrappedAngle(aim.angle + radians)),
-    aiming: true,
-  );
+  Cue turnedBy(double radians) =>
+      copyWith(aim: aim.withAngle(wrappedAngle(aim.angle + radians)));
 
   Cue poweredTo(double power) => copyWith(aim: aim.withPower(power));
 
@@ -219,8 +232,7 @@ abstract class Cue with _$Cue {
 
   /// Struck: the ball is gone from the hand and the line comes off the felt,
   /// but the power and spin stay where the player left them.
-  Cue get struck =>
-      copyWith(aiming: false, placing: null, grip: const Grip.none());
+  Cue get struck => copyWith(placing: null, grip: const Grip.none());
 }
 
 /// Aim telemetry, at about ten a second. Lossy on purpose: the opponent wants
@@ -303,10 +315,7 @@ final Store<Cue> cue = Store.accum((ctx) {
                 AimSample(atMs: at, angle: ctx.current.aim.angle),
               ],
             ),
-          )
-          // The cue appears on the first touch rather than on the first
-          // movement: a player adjusting an aim has to be able to see it.
-          .copyWith(aiming: true);
+          );
     })
     ..on(dragged, (touch) async* {
       final grip = ctx.current.grip;
@@ -317,13 +326,15 @@ final Store<Cue> cue = Store.accum((ctx) {
       if (spot == null) {
         return;
       }
-      yield switch (grip) {
+      final next = switch (grip) {
         CarryingBall() => ctx.current.placedAt(
           _onTable(spot.world, shownMatch(ctx)!),
         ),
         final Swinging swing => _swung(ctx.current, swing, spot),
         NoGrip() => ctx.current,
       };
+      yield next;
+      _remember(ctx, next);
     })
     ..on(dragEnded, (pointer) async* {
       final grip = ctx.current.grip;
@@ -331,19 +342,25 @@ final Store<Cue> cue = Store.accum((ctx) {
         return;
       }
       final match = shownMatch(ctx);
-      yield switch (grip) {
+      final next = switch (grip) {
         final Swinging swing when match != null =>
           _released(ctx.current, swing, cueBallOf(match, ctx.current.placing)),
         _ => ctx.current.released,
       };
+      yield next;
+      _remember(ctx, next);
     })
     ..on(dragBegan, publish, concurrency: Concurrency.drop)
     ..on(dragged, publish, concurrency: Concurrency.drop)
     ..on(poweredTo, (power) async* {
-      yield ctx.current.poweredTo(power);
+      final next = ctx.current.poweredTo(power);
+      yield next;
+      _remember(ctx, next);
     })
     ..on(spunTo, (spin) async* {
-      yield ctx.current.spunTo(spin);
+      final next = ctx.current.spunTo(spin);
+      yield next;
+      _remember(ctx, next);
     })
     ..on(pocketCalled, (pocket) async* {
       yield ctx.current.calling(pocket);
@@ -351,8 +368,15 @@ final Store<Cue> cue = Store.accum((ctx) {
     ..on(shotSent, (_) async* {
       yield ctx.current.struck;
     });
-  return Cue.down;
+  return Cue.down.copyWith(
+    aim: rememberedAims(ctx)[openMatchId(ctx)] ?? const Aim(),
+  );
 }, debugLabel: "cue");
+
+/// Put the aim somewhere it will still be if this table is closed and opened
+/// again, which on a phone can happen without the player meaning it.
+void _remember(StoreAcc<Cue> ctx, Cue it) =>
+    aimTaken(ctx, (matchId: openMatchId(ctx), aim: it.aim));
 
 int _pointerOf(Grip grip) => switch (grip) {
   NoGrip() => -1,

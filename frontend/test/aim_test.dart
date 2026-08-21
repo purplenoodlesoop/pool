@@ -101,7 +101,7 @@ void main() {
       expect(
         after(
           travelled: 0,
-          trail: <AimSample>[const AimSample(atMs: 0, angle: 1.0)],
+          trail: <AimSample>[const AimSample(atMs: 0, angle: 1)],
           nowMs: 30000,
         ),
         closeTo(0.4, 1e-9),
@@ -111,14 +111,14 @@ void main() {
     test("a finger resting on the ball itself points nowhere", () {
       expect(
         aimAfterDrag(
-          angle: 1.0,
+          angle: 1,
           travelled: 0,
           from: pivot,
           pivot: pivot,
           trail: <AimSample>[],
           nowMs: 10000,
         ),
-        1.0,
+        1,
       );
     });
 
@@ -129,7 +129,7 @@ void main() {
         travelled: 0.4,
         angle: 1.02,
         trail: <AimSample>[
-          const AimSample(atMs: 9000, angle: 1.0),
+          const AimSample(atMs: 9000, angle: 1),
           const AimSample(atMs: 9950, angle: 1.02),
         ],
       );
@@ -141,10 +141,10 @@ void main() {
       // player rather than help them.
       final aimed = after(
         travelled: 0.4,
-        angle: 2.0,
-        trail: <AimSample>[const AimSample(atMs: 9000, angle: 1.0)],
+        angle: 2,
+        trail: <AimSample>[const AimSample(atMs: 9000, angle: 1)],
       );
-      expect(aimed, 2.0);
+      expect(aimed, 2);
     });
 
     test("a drag too brief to have a history keeps what it swung to", () {
@@ -152,7 +152,7 @@ void main() {
         after(
           travelled: 0.4,
           angle: 1.4,
-          trail: <AimSample>[const AimSample(atMs: 9990, angle: 1.0)],
+          trail: <AimSample>[const AimSample(atMs: 9990, angle: 1)],
         ),
         1.4,
       );

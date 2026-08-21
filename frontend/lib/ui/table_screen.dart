@@ -48,7 +48,10 @@ class _Table extends StatelessWidget {
     // identity never changes, so there is nothing here to rebuild for.
     final felt = context.state(game, listen: false)
       ..showMatch(match, yourTurn: yours)
-      ..setAim(lined.aim, aiming: lined.aiming && yours && !over)
+      // The cue is drawn for any shot the player is about to take, not only
+      // once they have touched the felt. An aim they cannot see is an aim
+      // they cannot tell has been lost.
+      ..setAim(lined.aim, aiming: yours && !over)
       ..placing = lined.placing;
 
     return Scaffold(
