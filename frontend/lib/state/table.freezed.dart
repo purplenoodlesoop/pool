@@ -382,12 +382,12 @@ return swing(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  none,TResult Function( int pointer)?  ball,TResult Function( int pointer,  Offset from,  int sinceMs,  Offset last,  double travelled,  List<AimSample> trail)?  swing,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  none,TResult Function( int pointer)?  ball,TResult Function( int pointer,  Offset last,  List<AimSample> trail)?  swing,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case NoGrip() when none != null:
 return none();case CarryingBall() when ball != null:
 return ball(_that.pointer);case Swinging() when swing != null:
-return swing(_that.pointer,_that.from,_that.sinceMs,_that.last,_that.travelled,_that.trail);case _:
+return swing(_that.pointer,_that.last,_that.trail);case _:
   return orElse();
 
 }
@@ -405,12 +405,12 @@ return swing(_that.pointer,_that.from,_that.sinceMs,_that.last,_that.travelled,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  none,required TResult Function( int pointer)  ball,required TResult Function( int pointer,  Offset from,  int sinceMs,  Offset last,  double travelled,  List<AimSample> trail)  swing,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  none,required TResult Function( int pointer)  ball,required TResult Function( int pointer,  Offset last,  List<AimSample> trail)  swing,}) {final _that = this;
 switch (_that) {
 case NoGrip():
 return none();case CarryingBall():
 return ball(_that.pointer);case Swinging():
-return swing(_that.pointer,_that.from,_that.sinceMs,_that.last,_that.travelled,_that.trail);}
+return swing(_that.pointer,_that.last,_that.trail);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -424,12 +424,12 @@ return swing(_that.pointer,_that.from,_that.sinceMs,_that.last,_that.travelled,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  none,TResult? Function( int pointer)?  ball,TResult? Function( int pointer,  Offset from,  int sinceMs,  Offset last,  double travelled,  List<AimSample> trail)?  swing,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  none,TResult? Function( int pointer)?  ball,TResult? Function( int pointer,  Offset last,  List<AimSample> trail)?  swing,}) {final _that = this;
 switch (_that) {
 case NoGrip() when none != null:
 return none();case CarryingBall() when ball != null:
 return ball(_that.pointer);case Swinging() when swing != null:
-return swing(_that.pointer,_that.from,_that.sinceMs,_that.last,_that.travelled,_that.trail);case _:
+return swing(_that.pointer,_that.last,_that.trail);case _:
   return null;
 
 }
@@ -539,14 +539,11 @@ as int,
 
 
 class Swinging implements Grip {
-  const Swinging({required this.pointer, required this.from, required this.sinceMs, required this.last, required this.travelled, required final  List<AimSample> trail}): _trail = trail;
+  const Swinging({required this.pointer, required this.last, required final  List<AimSample> trail}): _trail = trail;
   
 
  final  int pointer;
- final  Offset from;
- final  int sinceMs;
  final  Offset last;
- final  double travelled;
  final  List<AimSample> _trail;
  List<AimSample> get trail {
   if (_trail is EqualUnmodifiableListView) return _trail;
@@ -565,16 +562,16 @@ $SwingingCopyWith<Swinging> get copyWith => _$SwingingCopyWithImpl<Swinging>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Swinging&&(identical(other.pointer, pointer) || other.pointer == pointer)&&(identical(other.from, from) || other.from == from)&&(identical(other.sinceMs, sinceMs) || other.sinceMs == sinceMs)&&(identical(other.last, last) || other.last == last)&&(identical(other.travelled, travelled) || other.travelled == travelled)&&const DeepCollectionEquality().equals(other._trail, _trail));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Swinging&&(identical(other.pointer, pointer) || other.pointer == pointer)&&(identical(other.last, last) || other.last == last)&&const DeepCollectionEquality().equals(other._trail, _trail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,pointer,from,sinceMs,last,travelled,const DeepCollectionEquality().hash(_trail));
+int get hashCode => Object.hash(runtimeType,pointer,last,const DeepCollectionEquality().hash(_trail));
 
 @override
 String toString() {
-  return 'Grip.swing(pointer: $pointer, from: $from, sinceMs: $sinceMs, last: $last, travelled: $travelled, trail: $trail)';
+  return 'Grip.swing(pointer: $pointer, last: $last, trail: $trail)';
 }
 
 
@@ -585,7 +582,7 @@ abstract mixin class $SwingingCopyWith<$Res> implements $GripCopyWith<$Res> {
   factory $SwingingCopyWith(Swinging value, $Res Function(Swinging) _then) = _$SwingingCopyWithImpl;
 @useResult
 $Res call({
- int pointer, Offset from, int sinceMs, Offset last, double travelled, List<AimSample> trail
+ int pointer, Offset last, List<AimSample> trail
 });
 
 
@@ -602,14 +599,11 @@ class _$SwingingCopyWithImpl<$Res>
 
 /// Create a copy of Grip
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? pointer = null,Object? from = null,Object? sinceMs = null,Object? last = null,Object? travelled = null,Object? trail = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? pointer = null,Object? last = null,Object? trail = null,}) {
   return _then(Swinging(
 pointer: null == pointer ? _self.pointer : pointer // ignore: cast_nullable_to_non_nullable
-as int,from: null == from ? _self.from : from // ignore: cast_nullable_to_non_nullable
-as Offset,sinceMs: null == sinceMs ? _self.sinceMs : sinceMs // ignore: cast_nullable_to_non_nullable
 as int,last: null == last ? _self.last : last // ignore: cast_nullable_to_non_nullable
-as Offset,travelled: null == travelled ? _self.travelled : travelled // ignore: cast_nullable_to_non_nullable
-as double,trail: null == trail ? _self._trail : trail // ignore: cast_nullable_to_non_nullable
+as Offset,trail: null == trail ? _self._trail : trail // ignore: cast_nullable_to_non_nullable
 as List<AimSample>,
   ));
 }

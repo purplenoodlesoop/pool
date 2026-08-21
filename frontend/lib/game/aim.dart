@@ -206,38 +206,27 @@ abstract class AimSample with _$AimSample {
 const liftGuard = Duration(milliseconds: 130);
 const liftSlop = 0.05;
 
-/// How far a finger may travel and still count as having stayed put.
-///
-/// Only distance, never duration. A touch that goes nowhere is a player
-/// pointing at something, and they are entitled to take as long over it as
-/// they like — timing it out meant a deliberate tap did nothing whatsoever,
-/// leaving the cue at whatever it last pointed at, which at the start of a
-/// match is straight up the table.
-const tapTravel = 0.03;
-
 /// Where a finished drag leaves the cue pointing.
 ///
-/// [angle] is where the cue is now, having been swung during the drag;
-/// [travelled] is how far the finger went; [from] is where it went down and
-/// [pivot] is the cue ball, both in table space; [trail] is the angle's recent
-/// history, oldest first.
+/// [angle] is where the cue is now, having been swung during the drag, and
+/// [trail] is the angle's recent history, oldest first.
+///
+/// A drag never points the cue at the finger, however short it was. Pointing
+/// used to be offered to any touch travelling under three centimetres — which
+/// on a phone is about eight pixels, so a careful adjustment counted as one,
+/// and the swing the player had just made by hand was discarded and replaced
+/// with the bearing of wherever their finger first landed. Land it up the
+/// table, near the balls, and that bearing is straight up. It happened on
+/// lift, once they had stopped watching the cue and were reaching for the
+/// button.
+///
+/// So a drag can only turn the cue by what it swept, and the only thing given
+/// back is the last small turn of a finger leaving the glass.
 double aimAfterDrag({
   required double angle,
-  required double travelled,
-  required Offset from,
-  required Offset pivot,
   required List<AimSample> trail,
   required int nowMs,
 }) {
-  if (travelled < tapTravel) {
-    // It pointed rather than swung.
-    final delta = from - pivot;
-    return delta.distance < TableGeometry.ballRadius
-        ? angle
-        : math.atan2(delta.dy, delta.dx);
-  }
-  // Where the cue was before the finger began to leave. Only a small turn is
-  // given back; a player lifting mid-sweep meant the sweep.
   AimSample? settled;
   for (final sample in trail) {
     if (nowMs - sample.atMs >= liftGuard.inMilliseconds) {

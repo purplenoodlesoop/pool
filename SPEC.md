@@ -345,6 +345,14 @@ The game does not need bidi:
   travels about the ball, and only a tap points it somewhere outright. The
   radius that angle is divided by is floored: out at the rail the cue tracks
   the finger exactly, and in close the swing is damped rather than wild.
+- **A drag never points the cue at the finger, however short it was.** Pointing
+  was once offered to any touch travelling under three centimetres, which on a
+  phone is about eight pixels — the size of exactly the adjustment a player
+  makes while lining a shot up. So the swing they had just made by hand was
+  discarded and replaced with the bearing of wherever their finger first
+  landed; up the table, among the balls, that bearing is straight up it. And it
+  happened on lift, once they had stopped watching the cue. A gesture must
+  never be able to throw away the aim it was in the middle of making.
 - **The lift is not part of the aim.** A fingertip rolls as it leaves the
   glass, and those last pixels arrive as ordinary movement — which is how a
   carefully lined-up shot ends up somewhere else at the moment of committing

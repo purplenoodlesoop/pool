@@ -69,88 +69,65 @@ void main() {
   });
 
   group("what a finished drag leaves the cue pointing at", () {
-    const pivot = Offset(0.635, 0.635);
-    final spot = _at(pivot, 0.4, 0.5);
-
     double after({
-      required double travelled,
       required List<AimSample> trail,
-      double angle = 1.0,
+      double angle = 1,
       int nowMs = 10000,
-    }) => aimAfterDrag(
-      angle: angle,
-      travelled: travelled,
-      from: spot,
-      pivot: pivot,
-      trail: trail,
-      nowMs: nowMs,
-    );
+    }) => aimAfterDrag(angle: angle, trail: trail, nowMs: nowMs);
 
-    test("a touch that went nowhere points the cue at itself", () {
-      expect(
-        after(travelled: 0, trail: <AimSample>[]),
-        closeTo(0.4, 1e-9),
-      );
-    });
-
-    test("however long it was held for", () {
-      // The regression this replaced: a tap was only a tap if it took under
-      // 400 ms, so a deliberate one did nothing whatsoever and left the cue
-      // wherever it last pointed — straight up the table, at the start of a
-      // match. Pointing is not a race.
+    test("keeps what a short drag swept, rather than snapping", () {
+      // The regression this replaced. A touch travelling under three
+      // centimetres of table used to be read as pointing rather than swinging,
+      // and three centimetres is about eight pixels on a phone — the size of
+      // exactly the careful adjustment a player makes when they are lining a
+      // shot up. The swing was thrown away and the cue was pointed at wherever
+      // the finger first landed, which up the table is straight up it.
       expect(
         after(
-          travelled: 0,
-          trail: <AimSample>[const AimSample(atMs: 0, angle: 1)],
-          nowMs: 30000,
+          angle: 1.12,
+          trail: <AimSample>[
+            const AimSample(atMs: 9000, angle: 1.1),
+            const AimSample(atMs: 9950, angle: 1.12),
+          ],
         ),
-        closeTo(0.4, 1e-9),
+        closeTo(1.1, 1e-9),
+        reason: "the sweep is kept, less the fingertip's roll",
       );
     });
 
-    test("a finger resting on the ball itself points nowhere", () {
+    test("a touch that swung nothing leaves the cue alone", () {
       expect(
-        aimAfterDrag(
-          angle: 1,
-          travelled: 0,
-          from: pivot,
-          pivot: pivot,
-          trail: <AimSample>[],
-          nowMs: 10000,
-        ),
+        after(trail: <AimSample>[const AimSample(atMs: 0, angle: 1)]),
         1,
       );
     });
 
     test("a small last-moment turn is given back", () {
-      // The fingertip rolled as it left: the cue is a hair off where it was
-      // being held a moment ago, and where it was being held is what was meant.
       final aimed = after(
-        travelled: 0.4,
         angle: 1.02,
         trail: <AimSample>[
           const AimSample(atMs: 9000, angle: 1),
           const AimSample(atMs: 9950, angle: 1.02),
         ],
       );
-      expect(aimed, closeTo(1.0, 1e-9));
+      expect(aimed, closeTo(1, 1e-9));
     });
 
     test("a genuine sweep is not", () {
       // Lifting mid-sweep meant the sweep. Taking it back would fight the
       // player rather than help them.
-      final aimed = after(
-        travelled: 0.4,
-        angle: 2,
-        trail: <AimSample>[const AimSample(atMs: 9000, angle: 1)],
+      expect(
+        after(
+          angle: 2,
+          trail: <AimSample>[const AimSample(atMs: 9000, angle: 1)],
+        ),
+        2,
       );
-      expect(aimed, 2);
     });
 
     test("a drag too brief to have a history keeps what it swung to", () {
       expect(
         after(
-          travelled: 0.4,
           angle: 1.4,
           trail: <AimSample>[const AimSample(atMs: 9990, angle: 1)],
         ),

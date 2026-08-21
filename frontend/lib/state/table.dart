@@ -141,14 +141,10 @@ sealed class Grip with _$Grip {
   const factory Grip.ball({required int pointer}) = CarryingBall;
 
   /// The cue is being swung about the ball: [last] is where the pointer was
-  /// read last, [from] and [sinceMs] are where and when it went down, and
-  /// [trail] is the recent history of the angle.
+  /// read last, and [trail] is the recent history of the angle.
   const factory Grip.swing({
     required int pointer,
-    required Offset from,
-    required int sinceMs,
     required Offset last,
-    required double travelled,
     required List<AimSample> trail,
   }) = Swinging;
 }
@@ -307,10 +303,7 @@ final Store<Cue> cue = Store.accum((ctx) {
           .holding(
             Grip.swing(
               pointer: touch.pointer,
-              from: spot.world,
-              sinceMs: at,
               last: spot.world,
-              travelled: 0,
               trail: <AimSample>[
                 AimSample(atMs: at, angle: ctx.current.aim.angle),
               ],
@@ -341,10 +334,8 @@ final Store<Cue> cue = Store.accum((ctx) {
       if (grip is NoGrip || _pointerOf(grip) != pointer) {
         return;
       }
-      final match = shownMatch(ctx);
       final next = switch (grip) {
-        final Swinging swing when match != null =>
-          _released(ctx.current, swing, cueBallOf(match, ctx.current.placing)),
+        final Swinging swing => _released(ctx.current, swing),
         _ => ctx.current.released,
       };
       yield next;
@@ -396,7 +387,6 @@ Cue _swung(Cue current, Swinging swing, ({Offset world, Offset pivot}) spot) {
   return current.turnedBy(turned).holding(
     swing.copyWith(
       last: spot.world,
-      travelled: swing.travelled + (spot.world - swing.last).distance,
       trail: <AimSample>[
         for (final sample in swing.trail)
           if (at - sample.atMs <= _trailKeep.inMilliseconds) sample,
@@ -409,13 +399,10 @@ Cue _swung(Cue current, Swinging swing, ({Offset world, Offset pivot}) spot) {
 /// The finger is off the felt. What that meant is decided in one place,
 /// beside the rest of the aim geometry, where it can be tested without a
 /// table to drag on.
-Cue _released(Cue current, Swinging swing, Offset pivot) => current
+Cue _released(Cue current, Swinging swing) => current
     .aimedAt(
       aimAfterDrag(
         angle: current.aim.angle,
-        travelled: swing.travelled,
-        from: swing.from,
-        pivot: pivot,
         trail: swing.trail,
         nowMs: _now(),
       ),
