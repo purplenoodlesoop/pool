@@ -353,13 +353,15 @@ The game does not need bidi:
   landed; up the table, among the balls, that bearing is straight up it. And it
   happened on lift, once they had stopped watching the cue. A gesture must
   never be able to throw away the aim it was in the middle of making.
-- **The lift is not part of the aim.** A fingertip rolls as it leaves the
-  glass, and those last pixels arrive as ordinary movement — which is how a
-  carefully lined-up shot ends up somewhere else at the moment of committing
-  to it. The angle is kept with timestamps for the length of a drag, and a
-  small turn in the last fraction of a second before the finger goes is given
-  back. Only a small one: a player sweeping the cue round and lifting mid-sweep
-  meant the sweep.
+- **Nothing undoes a drag, including the lift.** A fingertip does roll as it
+  leaves the glass, and a guard that handed back the angle from a tenth of a
+  second earlier was tried. It cannot work: a slow, deliberate two-degree
+  correction and a two-degree roll are the same movement, and only the player
+  knows which they made. Guarding against the roll therefore discards every
+  fine adjustment at the instant of making it, leaving an aim that responds
+  only to fast sweeps — which is an aim that ignores exactly what aiming
+  consists of. The aim is where the drag swept it, and a gesture may never take
+  back what it has already shown the player.
 - **Raw pointers, not gesture recognisers.** Nothing on the felt competes for a
   touch, so there is no arena worth entering — only its costs. A recogniser
   delays the touch while it decides what kind it is, reports the point where it

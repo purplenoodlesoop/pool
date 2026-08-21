@@ -140,17 +140,11 @@ sealed class Grip with _$Grip {
   /// The cue ball is being carried, which only ball in hand allows.
   const factory Grip.ball({required int pointer}) = CarryingBall;
 
-  /// The cue is being swung about the ball: [last] is where the pointer was
-  /// read last, and [trail] is the recent history of the angle.
-  const factory Grip.swing({
-    required int pointer,
-    required Offset last,
-    required List<AimSample> trail,
-  }) = Swinging;
+  /// The cue is being swung about the ball; [last] is where the pointer was
+  /// read last.
+  const factory Grip.swing({required int pointer, required Offset last}) =
+      Swinging;
 }
-
-/// How much of the angle's history is worth keeping.
-const _trailKeep = Duration(milliseconds: 400);
 
 /// The aim each table was left lined up at.
 ///
@@ -172,8 +166,6 @@ final Store<Map<String, Aim>> rememberedAims = Store.accum((ctx) {
   });
   return const <String, Aim>{};
 }, debugLabel: "rememberedAims");
-
-int _now() => DateTime.now().millisecondsSinceEpoch;
 
 /// How the player is addressing the ball.
 @freezed
@@ -298,17 +290,9 @@ final Store<Cue> cue = Store.accum((ctx) {
             .placedAt(_onTable(spot.world, shownMatch(ctx)!));
         return;
       }
-      final at = _now();
-      yield ctx.current
-          .holding(
-            Grip.swing(
-              pointer: touch.pointer,
-              last: spot.world,
-              trail: <AimSample>[
-                AimSample(atMs: at, angle: ctx.current.aim.angle),
-              ],
-            ),
-          );
+      yield ctx.current.holding(
+        Grip.swing(pointer: touch.pointer, last: spot.world),
+      );
     })
     ..on(dragged, (touch) async* {
       final grip = ctx.current.grip;
@@ -334,10 +318,7 @@ final Store<Cue> cue = Store.accum((ctx) {
       if (grip is NoGrip || _pointerOf(grip) != pointer) {
         return;
       }
-      final next = switch (grip) {
-        final Swinging swing => _released(ctx.current, swing),
-        _ => ctx.current.released,
-      };
+      final next = ctx.current.released;
       yield next;
       _remember(ctx, next);
     })
@@ -376,38 +357,22 @@ int _pointerOf(Grip grip) => switch (grip) {
 };
 
 /// Turn the cue by however far the finger travelled around the ball.
-Cue _swung(Cue current, Swinging swing, ({Offset world, Offset pivot}) spot) {
-  final turned = sweptBy(
-    pivot: spot.pivot,
-    from: swing.last,
-    to: spot.world,
-  );
-  final at = _now();
-  final angle = current.aim.angle + turned;
-  return current.turnedBy(turned).holding(
-    swing.copyWith(
-      last: spot.world,
-      trail: <AimSample>[
-        for (final sample in swing.trail)
-          if (at - sample.atMs <= _trailKeep.inMilliseconds) sample,
-        AimSample(atMs: at, angle: angle),
-      ],
-    ),
-  );
-}
+Cue _swung(Cue current, Swinging swing, ({Offset world, Offset pivot}) spot) =>
+    current
+        .turnedBy(sweptBy(pivot: spot.pivot, from: swing.last, to: spot.world))
+        .holding(swing.copyWith(last: spot.world));
 
-/// The finger is off the felt. What that meant is decided in one place,
-/// beside the rest of the aim geometry, where it can be tested without a
-/// table to drag on.
-Cue _released(Cue current, Swinging swing) => current
-    .aimedAt(
-      aimAfterDrag(
-        angle: current.aim.angle,
-        trail: swing.trail,
-        nowMs: _now(),
-      ),
-    )
-    .released;
+// The finger leaving the felt — lifted, or taken away by the browser, which
+// as far as the cue is concerned is the same thing — does nothing but let go.
+// The aim is wherever the drag swept it.
+//
+// A guard used to hand back the angle from a tenth of a second before the
+// release, on the grounds that a fingertip rolls as it leaves the glass. It
+// cannot tell that roll from a slow, deliberate two-degree correction: they
+// are the same movement, and only the player knows which one it was. So every
+// fine adjustment was quietly undone at the instant of making it, and only a
+// fast sweep ever survived — which is an aim that ignores exactly the
+// corrections aiming consists of.
 
 Offset _onTable(Offset world, pb.MatchView match) => Offset(
   world.dx.clamp(

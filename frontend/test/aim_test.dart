@@ -60,78 +60,37 @@ void main() {
       expect(close.abs(), closeTo(travel / minArm, 1e-6));
     });
 
+    test("a small correction still turns it, and is not rounded away", () {
+      // The size of a real adjustment: a centimetre of table, a few pixels on
+      // a phone. A guard on release used to hand back the angle from a tenth
+      // of a second earlier whenever the recent turn was under three degrees —
+      // which is every careful correction a player makes, so the aim froze at
+      // whatever a fast sweep had last left it at.
+      final from = _at(pivot, 0, 0.5);
+      final turn = sweptBy(
+        pivot: pivot,
+        from: from,
+        to: from + const Offset(0, 0.01),
+      );
+      expect(turn.abs(), greaterThan(0));
+      expect(turn.abs(), lessThan(0.05), reason: "and it stays a small one");
+    });
+
+    test("small corrections accumulate instead of cancelling", () {
+      var angle = 0.0;
+      var from = _at(pivot, 0, 0.5);
+      for (var nudge = 0; nudge < 20; nudge++) {
+        final to = from + const Offset(0, 0.01);
+        angle += sweptBy(pivot: pivot, from: from, to: to);
+        from = to;
+      }
+      expect(angle.abs(), greaterThan(0.3), reason: "twenty nudges are a turn");
+    });
+
     test("the cue ball itself is not an arm to swing on", () {
       expect(
         sweptBy(pivot: pivot, from: pivot, to: pivot + const Offset(0, 0.01)),
         0,
-      );
-    });
-  });
-
-  group("what a finished drag leaves the cue pointing at", () {
-    double after({
-      required List<AimSample> trail,
-      double angle = 1,
-      int nowMs = 10000,
-    }) => aimAfterDrag(angle: angle, trail: trail, nowMs: nowMs);
-
-    test("keeps what a short drag swept, rather than snapping", () {
-      // The regression this replaced. A touch travelling under three
-      // centimetres of table used to be read as pointing rather than swinging,
-      // and three centimetres is about eight pixels on a phone — the size of
-      // exactly the careful adjustment a player makes when they are lining a
-      // shot up. The swing was thrown away and the cue was pointed at wherever
-      // the finger first landed, which up the table is straight up it.
-      expect(
-        after(
-          angle: 1.12,
-          trail: <AimSample>[
-            const AimSample(atMs: 9000, angle: 1.1),
-            const AimSample(atMs: 9950, angle: 1.12),
-          ],
-        ),
-        closeTo(1.1, 1e-9),
-        reason: "the sweep is kept, less the fingertip's roll",
-      );
-    });
-
-    test("a touch that swung nothing leaves the cue alone", () {
-      expect(
-        after(trail: <AimSample>[const AimSample(atMs: 0, angle: 1)]),
-        1,
-      );
-    });
-
-    test("a small last-moment turn is given back", () {
-      final aimed = after(
-        angle: 1.02,
-        trail: <AimSample>[
-          const AimSample(atMs: 9000, angle: 1),
-          const AimSample(atMs: 9950, angle: 1.02),
-        ],
-      );
-      expect(aimed, closeTo(1, 1e-9));
-    });
-
-    test("a genuine sweep is not", () {
-      // Lifting mid-sweep meant the sweep. Taking it back would fight the
-      // player rather than help them.
-      expect(
-        after(
-          angle: 2,
-          trail: <AimSample>[const AimSample(atMs: 9000, angle: 1)],
-        ),
-        2,
-      );
-    });
-
-    test("a drag too brief to have a history keeps what it swung to", () {
-      expect(
-        after(
-          angle: 1.4,
-          trail: <AimSample>[const AimSample(atMs: 9990, angle: 1)],
-        ),
-        1.4,
       );
     });
   });
