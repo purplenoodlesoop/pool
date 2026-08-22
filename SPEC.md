@@ -337,7 +337,16 @@ The game does not need bidi:
   forks must include every store derived from the stores it forks. Omitting one
   does not leave it absent — it leaves a second copy at the root, built from
   root copies of everything beneath it, and events are broadcast to every
-  scope, so both copies act on every event. The table lost shots to this:
+  scope, so both copies act on every event. Each such set therefore lives
+  beside its stores as a named whole — `sessionStores`, `tableStores` — and a
+  store added to one of those groups is added to its set in the same file,
+  rather than in a widget that cannot see the dependency graph. It cost two
+  distinct bugs to learn this, in two different scopes, and both presented as
+  the app ignoring the player rather than as anything a stack trace would show.
+  Resigning was the second: two copies of the live store each sent their own
+  request, the first won, the second was told the match was already over and
+  so never updated its list — and the lobby was reading the copy that lost, so
+  the tile stayed exactly where it was. The table lost shots to this:
   `shownMatch` and `rolling` read the shot store and were not forked, so a tap
   on "shoot" was served twice — once by the table, sending the angle the player
   had aimed, and once by a root copy whose drags had all been discarded
