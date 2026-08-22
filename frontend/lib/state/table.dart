@@ -272,10 +272,16 @@ final Store<Cue> cue = Store.accum((ctx) {
 
   ctx
     ..on(dragBegan, (touch) async* {
-      // One gesture at a time: whoever has the cue keeps it until they let go.
-      if (ctx.current.grip is! NoGrip) {
-        return;
-      }
+      // The newest touch takes the cue, whatever was holding it before.
+      //
+      // It used to be the opposite — first come, first served until they let
+      // go — which assumed every gesture ends in an event that says so. A
+      // browser does not promise that. A second finger, a palm along the edge
+      // of a phone, a pointer the page takes back without a cancel: any of
+      // them leaves a grip that is never released, and from then on every
+      // touch is turned away at this line while the power slider, which does
+      // not come through here, goes on working perfectly. That is an aim which
+      // is dead for the rest of the game with nothing on screen to say so.
       final spot = place(touch);
       if (spot == null) {
         return;

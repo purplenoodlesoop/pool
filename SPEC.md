@@ -362,6 +362,14 @@ The game does not need bidi:
   only to fast sweeps — which is an aim that ignores exactly what aiming
   consists of. The aim is where the drag swept it, and a gesture may never take
   back what it has already shown the player.
+- **The newest touch takes the cue.** Not the first, held until it lets go —
+  that assumes every gesture ends in an event saying so, and a browser makes no
+  such promise. A second finger, a palm along the edge of a phone, a pointer
+  the page reclaims without a cancel: any of them strands a gesture that is
+  never released, and a table that only accepts the holder then refuses every
+  touch for the rest of the game. It refuses them silently, and the controls
+  below the felt go on working, so the player is left dragging at a cue that
+  will not move while everything else responds.
 - **Raw pointers, not gesture recognisers.** Nothing on the felt competes for a
   touch, so there is no arena worth entering — only its costs. A recogniser
   delays the touch while it decides what kind it is, reports the point where it
