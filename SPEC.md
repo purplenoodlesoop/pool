@@ -333,28 +333,19 @@ The game does not need bidi:
   a specular highlight and a soft contact shadow offset from one fixed light;
   beveled rails with gradient lighting; pockets with inner shadow; a foreshortened
   cue with its own shadow. No perspective camera.
-- **A forked scope owns a whole subgraph, never part of one.** The set a screen
-  forks must include every store derived from the stores it forks. Omitting one
-  does not leave it absent — it leaves a second copy at the root, built from
-  root copies of everything beneath it, and events are broadcast to every
-  scope, so both copies act on every event. Each such set therefore lives
-  beside its stores as a named whole — `sessionStores`, `tableStores` — and a
-  store added to one of those groups is added to its set in the same file,
-  rather than in a widget that cannot see the dependency graph. It cost two
-  distinct bugs to learn this, in two different scopes, and both presented as
-  the app ignoring the player rather than as anything a stack trace would show.
-  Resigning was the second: two copies of the live store each sent their own
-  request, the first won, the second was told the match was already over and
-  so never updated its list — and the lobby was reading the copy that lost, so
-  the tile stayed exactly where it was. The table lost shots to this:
-  `shownMatch` and `rolling` read the shot store and were not forked, so a tap
-  on "shoot" was served twice — once by the table, sending the angle the player
-  had aimed, and once by a root copy whose drags had all been discarded
-  (its projection came from a game attached to no widget, so every touch mapped
-  to infinity) sending the default straight up the table. Two shots raced and
-  the first to land counted. The set therefore lives beside the stores, not in
-  the widget, so that adding a store to the table and forgetting to fork it is
-  a change in one place rather than two.
+- **A command carries what it commands.** "Shoot" sends the cue that was drawn,
+  not a signal that a cue exists somewhere for the reader to go and find. A
+  bare signal is answered by reading state, and the state that gets read is the
+  reader's own — which is the angle on the player's screen only by
+  coincidence. The widget under the thumb is the one thing that knows what was
+  shown, so it says so.
+- **An idempotency key names the thing done, not the moment of asking.** A shot
+  is keyed by its match and the number of shots taken in it, so every request
+  to take that shot carries the same key however it arose — a retry over a
+  flaky connection, or two senders answering one tap. The server serves the
+  first and returns it to the rest. One tap cannot become two shots. Placement
+  keys carry the position too, since moving the ball somewhere else is a
+  different request rather than a repeat of the last one.
 - **Aim assist**: ghost ball, line to first contact, and the resulting object-ball
   direction. Nothing further — with full spin physics, a complete predicted path
   would play the game for the user.

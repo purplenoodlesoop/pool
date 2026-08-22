@@ -23,8 +23,9 @@ class TableScreen extends StatelessWidget {
   Widget build(BuildContext context) => Caffeine(
     // The render loop, the audio context and everything the player is doing
     // to this table belong to this screen and die with it.
-    scopeFactory: (context) =>
-        Caffeine.of(context).fork(overrides: tableStores),
+    scopeFactory: (context) => Caffeine.of(
+      context,
+    ).fork(overrides: <StoreOverride>{game, synth, cue, shot}),
     child: const _Table(),
   );
 }
@@ -106,7 +107,8 @@ class _Controls extends StatelessWidget {
       onPower: (power) => poweredTo(scope, power),
       onSpin: (spin) => spunTo(scope, spin),
       onCallPocket: (pocket) => scope.fire(pocketCalled, pocket),
-      onShoot: () => shootRequested(scope),
+      // The cue that was drawn is the cue that is shot.
+      onShoot: () => shootRequested(scope, lined),
     );
   }
 }

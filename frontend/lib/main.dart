@@ -7,7 +7,6 @@ import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:pool_app/state/app.dart";
 import "package:pool_app/state/live.dart";
 import "package:pool_app/state/lobby.dart";
-import "package:pool_app/state/table.dart" show openedMatch;
 import "package:pool_app/theme.dart";
 import "package:pool_app/ui/lobby_screen.dart";
 import "package:pool_app/ui/record_screen.dart";
@@ -65,11 +64,10 @@ class _Gate extends StatelessWidget {
       Known() => Caffeine(
         scopeFactory: (context) => Caffeine.of(context).fork(
           overrides: <StoreOverride>{
-            ...sessionStores,
+            live,
+            confirming,
             challenging,
             opponentTyped,
-            nicknameTyped,
-            openedMatch,
           },
         ),
         child: const _Screens(),

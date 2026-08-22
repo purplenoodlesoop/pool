@@ -103,7 +103,15 @@ const poweredTo = Event<double>(debugLabel: "poweredTo");
 const spunTo = Event<Offset>(debugLabel: "spunTo");
 const pocketCalled = Event<int?>(debugLabel: "pocketCalled");
 
-const shootRequested = Event<void>(debugLabel: "shootRequested");
+/// Take the shot the player is looking at.
+///
+/// Carries the cue rather than signalling that one exists somewhere. A bare
+/// signal means whoever answers it goes and reads an aim for itself, and the
+/// angle that leaves is then whatever that reader's own copy of the cue said —
+/// never, except by coincidence, the one that was on screen under the player's
+/// thumb. The widget that was tapped is the only thing that knows what was
+/// drawn, so it says so, and every reader gets the same answer.
+const shootRequested = Event<Cue>(debugLabel: "shootRequested");
 
 /// The server has answered; whatever the answer, this shot is over.
 const shotSent = Event<void>(debugLabel: "shotSent");
@@ -432,22 +440,22 @@ final Store<Shot> shot = Store.accum((ctx) {
   ctx
     ..on(
       shootRequested,
-      (_) async* {
+      (lined) async* {
         final me = session(ctx);
         final match = openedMatch(ctx);
         if (me == null || match == null) {
           return;
         }
-        final lined = cue(ctx);
         final client = api(ctx);
         yield ctx.current.away;
         cueStruck(ctx, lined.aim.power);
-        // One key per request, both settled before the first attempt. That is
-        // what makes a shot safe to send again: the server recognises the
-        // repeat and hands back what it already did rather than shooting
-        // twice. A key generated per attempt would turn every retry into a
-        // second shot, which is the thing this exists to prevent.
-        final stamp = idempotencyKey();
+        // The key names the shot, not the moment of asking: this match, at
+        // this point in it. Two requests for the same shot therefore carry the
+        // same key however they came about — a retry over a flaky connection,
+        // or two senders answering the same tap — and the server serves the
+        // first and hands the second what it already did. It is not possible
+        // for one tap to become two shots.
+        final stamp = "${match.matchId}-${match.shotCount}";
         try {
           final held = lined.placing;
           if (held != null) {
@@ -456,7 +464,14 @@ final Store<Shot> shot = Store.accum((ctx) {
                 me.token,
                 matchId: match.matchId,
                 position: pb.Vec2(x: held.dx, y: held.dy),
-                idempotencyKey: "$stamp-place",
+                // Where, as well as when: putting the ball somewhere else is
+                // a different request, or a second attempt after a failed
+                // shot would be handed back the first placement and the ball
+                // would stay where the player had just moved it from.
+                idempotencyKey:
+                    "$stamp-place-"
+                    "${held.dx.toStringAsFixed(4)},"
+                    "${held.dy.toStringAsFixed(4)}",
               ),
             );
           }
@@ -578,36 +593,6 @@ final Store<bool> canPlace = Store.derive(
 /// cleared. Asking the server would be authoritative but slower than the
 /// player's thumb; getting it wrong here costs nothing, because the server
 /// refuses the shot either way.
-/// Everything that belongs to one open table.
-///
-/// The screen forks a scope over exactly this set, and it must be exactly this
-/// set: every store here either holds the table's own state or is derived from
-/// one that does. Leaving one out does not leave it missing — it leaves a
-/// second copy of it at the root, quietly, built from root copies of
-/// everything underneath it.
-///
-/// That is not a theoretical tidiness point. `shownMatch` and [rolling] read
-/// [shot]; left unforked, they instantiated a second [shot] at the root, and
-/// events broadcast to every scope, so a tap on "shoot" was handled twice.
-/// One handler read the table's cue and sent the angle the player had aimed.
-/// The other read a root cue whose drags had all been discarded — its
-/// projection came from a game that was never attached to a widget, so every
-/// touch mapped to infinity — and sent the default: straight up the table.
-/// Two shots raced, and whichever arrived first was the one that counted.
-final tableStores = <StoreOverride>{
-  game,
-  synth,
-  cue,
-  shot,
-  shownMatch,
-  rolling,
-  yourShot,
-  finished,
-  playable,
-  canPlace,
-  eightIsTarget,
-};
-
 final Store<bool> eightIsTarget = Store.derive((source) {
   final match = shownMatch(source);
   if (match == null || match.myGroup == pb.BallGroup.BALL_GROUP_UNSPECIFIED) {

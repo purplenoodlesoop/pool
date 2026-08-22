@@ -325,34 +325,6 @@ final live = Store<Live>.accum((ctx) {
   return Live.dark;
 }, debugLabel: "live");
 
-/// Everything that belongs to one signed-in player.
-///
-/// The set a scope forks must contain every store derived from the stores it
-/// forks, or the derived ones stay owned by the root and evaluating them
-/// builds a second copy of everything underneath — including a second [live],
-/// with its own subscription and its own idea of the match list. Events reach
-/// every scope, so both copies act on each one, and the screen reads only one
-/// of them.
-///
-/// That is what made resigning look like it did nothing. Two [live] stores
-/// each sent their own resign; the first won, the second was told the match
-/// was already over and so never updated its list — and the lobby was reading
-/// whichever of the two had lost.
-final sessionStores = <StoreOverride>{
-  live,
-  confirming,
-  forgetting,
-  matches,
-  awaiting,
-  myNickname,
-  myName,
-  friends,
-  online,
-  playing,
-  yourTurn,
-  theirTurn,
-};
-
 final matches = live.select((it) => it.matches, debugLabel: "matches");
 
 /// How many matches are waiting on this player, per opponent.
