@@ -578,6 +578,36 @@ final Store<bool> canPlace = Store.derive(
 /// cleared. Asking the server would be authoritative but slower than the
 /// player's thumb; getting it wrong here costs nothing, because the server
 /// refuses the shot either way.
+/// Everything that belongs to one open table.
+///
+/// The screen forks a scope over exactly this set, and it must be exactly this
+/// set: every store here either holds the table's own state or is derived from
+/// one that does. Leaving one out does not leave it missing — it leaves a
+/// second copy of it at the root, quietly, built from root copies of
+/// everything underneath it.
+///
+/// That is not a theoretical tidiness point. `shownMatch` and [rolling] read
+/// [shot]; left unforked, they instantiated a second [shot] at the root, and
+/// events broadcast to every scope, so a tap on "shoot" was handled twice.
+/// One handler read the table's cue and sent the angle the player had aimed.
+/// The other read a root cue whose drags had all been discarded — its
+/// projection came from a game that was never attached to a widget, so every
+/// touch mapped to infinity — and sent the default: straight up the table.
+/// Two shots raced, and whichever arrived first was the one that counted.
+final tableStores = <StoreOverride>{
+  game,
+  synth,
+  cue,
+  shot,
+  shownMatch,
+  rolling,
+  yourShot,
+  finished,
+  playable,
+  canPlace,
+  eightIsTarget,
+};
+
 final Store<bool> eightIsTarget = Store.derive((source) {
   final match = shownMatch(source);
   if (match == null || match.myGroup == pb.BallGroup.BALL_GROUP_UNSPECIFIED) {

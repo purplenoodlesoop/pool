@@ -333,6 +333,19 @@ The game does not need bidi:
   a specular highlight and a soft contact shadow offset from one fixed light;
   beveled rails with gradient lighting; pockets with inner shadow; a foreshortened
   cue with its own shadow. No perspective camera.
+- **A forked scope owns a whole subgraph, never part of one.** The set a screen
+  forks must include every store derived from the stores it forks. Omitting one
+  does not leave it absent — it leaves a second copy at the root, built from
+  root copies of everything beneath it, and events are broadcast to every
+  scope, so both copies act on every event. The table lost shots to this:
+  `shownMatch` and `rolling` read the shot store and were not forked, so a tap
+  on "shoot" was served twice — once by the table, sending the angle the player
+  had aimed, and once by a root copy whose drags had all been discarded
+  (its projection came from a game attached to no widget, so every touch mapped
+  to infinity) sending the default straight up the table. Two shots raced and
+  the first to land counted. The set therefore lives beside the stores, not in
+  the widget, so that adding a store to the table and forgetting to fork it is
+  a change in one place rather than two.
 - **Aim assist**: ghost ball, line to first contact, and the resulting object-ball
   direction. Nothing further — with full spin physics, a complete predicted path
   would play the game for the user.

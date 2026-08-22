@@ -23,9 +23,8 @@ class TableScreen extends StatelessWidget {
   Widget build(BuildContext context) => Caffeine(
     // The render loop, the audio context and everything the player is doing
     // to this table belong to this screen and die with it.
-    scopeFactory: (context) => Caffeine.of(
-      context,
-    ).fork(overrides: <StoreOverride>{game, synth, cue, shot}),
+    scopeFactory: (context) =>
+        Caffeine.of(context).fork(overrides: tableStores),
     child: const _Table(),
   );
 }
