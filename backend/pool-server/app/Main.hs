@@ -11,7 +11,7 @@ import Network.Wai.Handler.Warp qualified as Warp
 import Options.Applicative
 import Paths_pool_server (getDataFileName)
 import Pool.Server.Db (openDb)
-import Pool.Server.Env (Env (..), realClock, urandom)
+import Pool.Server.Env (Env (..), newAiming, realClock, urandom)
 import Pool.Server.GrpcWeb (application)
 import Pool.Server.Hub (newHub)
 import Pool.Server.Id (loadWordlist)
@@ -78,6 +78,7 @@ main = do
   wordlist <- loadWordlist wordlistPath
   (_, db) <- openDb opts.database
   hub <- newHub
+  aiming <- newAiming
   rng <- urandom
   let env =
         Env
@@ -85,6 +86,7 @@ main = do
           , clock = realClock
           , rng = rng
           , hub = hub
+          , aiming = aiming
           , wordlist = wordlist
           , allowedOrigins = opts.origins
           , buildId = opts.buildId

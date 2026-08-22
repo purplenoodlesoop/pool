@@ -33,6 +33,8 @@ module Pool.Server.Handlers
   ) where
 
 import Control.Monad (forM_)
+import Data.Maybe (isJust)
+import System.IO (hPutStrLn, stderr)
 import Data.ByteString qualified as BS
 import Data.IntMap.Strict qualified as IM
 import Data.Map.Strict qualified as Map
@@ -47,7 +49,7 @@ import Pool.Rack (breakPosition)
 import Pool.Rules qualified as Rules
 import Pool.Server.Db (Db (..), Stats (..))
 import Pool.Server.Domain
-import Pool.Server.Env (Clock (..), Env (..), Rng (..))
+import Pool.Server.Env (Aiming (..), Clock (..), Env (..), Rng (..))
 import Pool.Server.Hub (Hub (..))
 import Pool.Server.Id (mintMatchId, mintPlayerId, mintToken, normalisePlayerId)
 import Pool.Server.Proto qualified as Conv
@@ -346,6 +348,7 @@ takeShot :: Ctx -> PP.TakeShotRequest -> Result PP.TakeShotResponse
 takeShot ctx req = do
   let key = idemKeyFor ctx.caller (req ^. PF.idempotencyKey)
   seen <- ctx.env.db.recallKey key
+  logShot ctx req (isJust seen)
   case seen of
     Just _ ->
       -- A retry after a flaky connection. The shot already happened; hand
@@ -443,6 +446,9 @@ resign ctx req =
 sendPresence :: Ctx -> PP.SendPresenceRequest -> Result PP.SendPresenceResponse
 sendPresence ctx req =
   withMatch ctx (MatchId (req ^. PF.matchId)) $ \m -> do
+    -- Cosmetic on the wire, but kept here as the only record of what the
+    -- shooter could actually see. A shot is logged beside it.
+    ctx.env.aiming.note ctx.caller (req ^. PF.angle) (req ^. PF.power)
     ctx.env.hub.publish
       (opponentOf m ctx.caller)
       (Conv.presence m.matchId ctx.caller req)
@@ -541,6 +547,40 @@ overlapsAny p balls =
 
 distinct :: (Eq a) => [a] -> [a]
 distinct = foldl' (\acc x -> if x `elem` acc then acc else acc ++ [x]) []
+
+-- | One line per shot, carrying everything needed to tell the two failures
+-- apart without asking anybody what they saw.
+--
+-- A shot whose angle matches the last aim its client published was aimed
+-- where it went, so anything wrong is in front of the cue. A shot whose angle
+-- does not match it was replaced somewhere between the cue and the wire — as
+-- happened when a second, undrawn copy of the table sent its own untouched
+-- default alongside the real one, and whichever landed first won.
+logShot :: Ctx -> PP.TakeShotRequest -> Bool -> IO ()
+logShot ctx req replay = do
+  shown <- ctx.env.aiming.recall ctx.caller
+  let angle = req ^. PF.shot . PF.angle
+      power = req ^. PF.shot . PF.power
+      showing = case shown of
+        Nothing -> "none"
+        Just (a, p) -> T.pack (show a) <> "/" <> T.pack (show p)
+      agrees = case shown of
+        Just (a, _) -> abs (a - angle) < 0.001
+        Nothing -> False
+  hPutStrLn stderr $
+    T.unpack $
+      T.intercalate
+        " "
+        [ "shot"
+        , "player=" <> unPlayerId ctx.caller
+        , "match=" <> T.take 8 (req ^. PF.matchId)
+        , "angle=" <> T.pack (show angle)
+        , "power=" <> T.pack (show power)
+        , "aimShown=" <> showing
+        , "agrees=" <> (if agrees then "yes" else "NO")
+        , "replay=" <> (if replay then "yes" else "no")
+        , "key=" <> (req ^. PF.idempotencyKey)
+        ]
 
 idemKeyFor :: PlayerId -> Text -> Text
 idemKeyFor (PlayerId p) k = p <> ":" <> k
