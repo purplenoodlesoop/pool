@@ -83,26 +83,10 @@
     };
 
     deploy-api = {
-      description = "Switch the server on its host";
+      description = "On the server's host: deploy main now, if its check has passed";
       body = ''
         set -euo pipefail
-        flake="''${POOL_HOST_FLAKE:-/etc/nixos}"
-        # The host pulls the new revision itself, so nothing crosses the wire
-        # but the instruction — this machine may be aarch64-darwin, which
-        # cannot produce an x86_64-linux closure in the first place. Run from
-        # the host (as CI does), POOL_HOST is unset and it switches in place.
-        # On the host itself — which is where CI runs — the switch is a single
-        # unit that exists for exactly this, so the runner needs no general
-        # privilege and no sudo. From a laptop it is the same two commands over
-        # ssh.
-        if [ -n "''${POOL_HOST:-}" ]; then
-          # Expanding on this side is the point: the host is told what to run.
-          # shellcheck disable=SC2029
-          ssh "$POOL_HOST" "sudo nix flake update pool --flake $flake && \
-            sudo nixos-rebuild switch --flake $flake"
-        else
-          systemctl start --wait pool-deploy.service
-        fi
+        systemctl start --wait pool-deploy.service
       '';
     };
 

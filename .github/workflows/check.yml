@@ -1,6 +1,3 @@
-# Everything this repo can be checked with is behind `nix flake check`, so this
-# workflow installs Nix and runs it. Nothing else belongs here: a workflow that
-# grows logic is a second build system that nobody runs locally.
 name: check
 
 on:
@@ -14,9 +11,8 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, pool]
     steps:
-      - uses: actions/checkout@v4
-      - uses: DeterminateSystems/nix-installer-action@main
-      - uses: DeterminateSystems/magic-nix-cache-action@main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: nix flake check --print-build-logs

@@ -17,7 +17,7 @@ nix run .#dev-web     # run the frontend locally against an API
 nix run .#fmt         # format Nix, Haskell, Dart and protobuf
 nix run .#lock-web    # refresh the Dart lockfile after changing dependencies
 nix run .#deploy-web  # publish the web bundle to Cloudflare Pages
-nix run .#deploy-api  # switch the server on its host
+nix run .#deploy-api  # on the host: deploy main once its check has passed
 ```
 
 Point the dev frontend wherever the API is:
