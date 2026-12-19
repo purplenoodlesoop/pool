@@ -85,6 +85,7 @@ let
     ];
     doCheck = false;
     license = lib.licenses.mit;
+    mainProgram = "pool-server";
   };
 in
 {
