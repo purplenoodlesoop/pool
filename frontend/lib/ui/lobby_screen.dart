@@ -441,7 +441,8 @@ String _describe(pb.MatchView match, String me) => switch (match.phase) {
   pb.MatchPhase.MATCH_PHASE_ASSIGNED => switch (match.myGroup) {
     pb.BallGroup.BALL_GROUP_SOLIDS => "you are solids",
     pb.BallGroup.BALL_GROUP_STRIPES => "you are stripes",
-    _ => "in play",
+    pb.BallGroup.BALL_GROUP_UNSPECIFIED => "in play",
   },
-  _ => "in play",
+  pb.MatchPhase.MATCH_PHASE_UNSPECIFIED ||
+  pb.MatchPhase.MATCH_PHASE_DISMISSED => "in play",
 };

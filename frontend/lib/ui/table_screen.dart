@@ -139,12 +139,17 @@ class _Banner extends StatelessWidget {
                       ? "you won"
                       : "you lost",
                 _ when !yours => "waiting for ${_them(match)}",
-                _ => match.ballInHand ? "ball in hand" : "your shot",
+                pb.MatchPhase.MATCH_PHASE_UNSPECIFIED ||
+                pb.MatchPhase.MATCH_PHASE_BREAK ||
+                pb.MatchPhase.MATCH_PHASE_OPEN ||
+                pb.MatchPhase.MATCH_PHASE_ASSIGNED ||
+                pb.MatchPhase.MATCH_PHASE_DISMISSED =>
+                  match.ballInHand ? "ball in hand" : "your shot",
               }, style: Theme.of(context).textTheme.titleMedium),
               Text(switch (match.myGroup) {
                 pb.BallGroup.BALL_GROUP_SOLIDS => "you are solids",
                 pb.BallGroup.BALL_GROUP_STRIPES => "you are stripes",
-                _ => "table is open",
+                pb.BallGroup.BALL_GROUP_UNSPECIFIED => "table is open",
               }, style: Theme.of(context).textTheme.labelSmall),
             ],
           ),

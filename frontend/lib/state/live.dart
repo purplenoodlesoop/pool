@@ -225,9 +225,9 @@ final live = Store<Live>.accum((ctx) {
       final client = api(ctx);
       try {
         await for (final event in client.subscribe(me.token)) {
-          switch (event.whichEvent()) {
-            case play.SubscribeResponse_Event.matchUpdated:
-              final view = event.matchUpdated;
+          switch (event.event) {
+            case play.SubscribeResponseEventMatchUpdated(:final matchUpdated):
+              final view = matchUpdated;
               final stranger = ctx.current[view.matchId] == null;
               yield (now) => now.withMatch(view);
               // Being challenged is how you learn that somebody exists, and
@@ -238,16 +238,16 @@ final live = Store<Live>.accum((ctx) {
                 final refreshed = await client.listFriends(me.token);
                 yield (now) => now.withFriends(refreshed.friends);
               }
-            case play.SubscribeResponse_Event.shotPlayed:
-              final played = event.shotPlayed;
+            case play.SubscribeResponseEventShotPlayed(:final shotPlayed):
+              final played = shotPlayed;
               shotArrived(
                 ctx,
                 ShotArrived(shot: played, before: ctx.current[played.matchId]),
               );
               yield (now) => now.withMatch(played.after);
-            case play.SubscribeResponse_Event.presence:
-              presenceObserved(ctx, event.presence);
-            case play.SubscribeResponse_Event.ready:
+            case play.SubscribeResponseEventPresence(:final presence):
+              presenceObserved(ctx, presence);
+            case play.SubscribeResponseEventReady():
               yield (now) => now.up;
               // What the subscription does not carry: the friends list,
               // this player's own name, and matches already finished.
@@ -268,7 +268,7 @@ final live = Store<Live>.accum((ctx) {
                   .copyWith(nickname: me2.nickname)
                   .withFriends(people.friends)
                   .withMatches(all.matches);
-            case play.SubscribeResponse_Event.notSet:
+            case play.SubscribeResponseEventNotSet():
               // A keepalive, so intermediaries do not reap a connection
               // waiting on the opponent's next move.
               break;

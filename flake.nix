@@ -14,6 +14,9 @@
       url = "github:purplenoodlesoop/core-flake";
       flake = false;
     };
+    # Oneofs as sealed classes, enums as Dart enums. Follows nothing: its patch
+    # is tested with its own pins.
+    protoc-gen-dart-adt.url = "github:purplenoodlesoop/protoc-gen-dart-adt";
   };
 
   # Deliberately no import-from-derivation anywhere: core-flake's
@@ -27,6 +30,7 @@
       nixpkgs,
       flake-utils,
       core-flake,
+      protoc-gen-dart-adt,
       ...
     }:
     let
@@ -56,6 +60,7 @@
         { ... }:
         {
           imports = [
+            { _module.args = { inherit protoc-gen-dart-adt; }; }
             "${core-flake}/lib/modules/tasks.nix"
             ./nix/proto.nix
             ./nix/backend.nix
