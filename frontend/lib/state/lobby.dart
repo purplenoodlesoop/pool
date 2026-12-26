@@ -13,11 +13,9 @@ part "lobby.freezed.dart";
 /// the lobby needs no state of its own.
 final opponentTyped = Store<TextEditingController>.accum((ctx) {
   final controller = TextEditingController();
-  ctx.on(ctx.dispose, (_) async* {
-    controller.dispose();
-  });
+  ctx.on(ctx.dispose).run((_) => controller.dispose());
   return controller;
-}, debugLabel: "opponentTyped");
+});
 
 /// The nickname being typed. Seeded from the server's copy the first time it
 /// arrives and left alone after that, so it never overwrites what is being
@@ -25,16 +23,14 @@ final opponentTyped = Store<TextEditingController>.accum((ctx) {
 final nicknameTyped = Store<TextEditingController>.accum((ctx) {
   final controller = TextEditingController();
   ctx
-    ..on(myNickname, (name) async* {
+    ..on(myNickname).run((name) {
       if (controller.text.isEmpty) {
         controller.text = name;
       }
     })
-    ..on(ctx.dispose, (_) async* {
-      controller.dispose();
-    });
+    ..on(ctx.dispose).run((_) => controller.dispose());
   return controller;
-}, debugLabel: "nicknameTyped");
+});
 
 @freezed
 abstract class Challenge with _$Challenge {
@@ -52,41 +48,35 @@ abstract class Challenge with _$Challenge {
 
 /// Challenge whoever the payload names. Fired with the three words rather than
 /// read off a field, so a friend tile and the text box are the same call.
-const challenge = Event<String>(debugLabel: "challenge");
+final challenge = Event<String>();
 
 /// Play the same opponent again, from a finished match.
-const rematch = Event<String>(debugLabel: "rematch");
+final rematch = Event<String>();
 
 final challenging = Store<Challenge>.accum((ctx) {
   ctx
-    ..on(
-      challenge,
-      (words) async* {
-        final me = session(ctx);
-        final opponent = words.trim();
-        if (me == null || opponent.isEmpty) {
-          return;
-        }
-        yield const Challenge(racking: true, refused: null);
-        try {
-          final created = await api(ctx).createMatch(
-            me.token,
-            opponent: opponent,
-            idempotencyKey: idempotencyKey(),
-          );
-          opponentTyped(ctx).clear();
-          matchNoticed(ctx, created.match);
-          openMatch(ctx, created.match.matchId);
-          yield Challenge.idle;
-        } on Object catch (error) {
-          yield Challenge(racking: false, refused: humanise(error));
-        }
-      },
-      // Creating a match is idempotent, but a second one while the first is
-      // still in flight would rack a second table.
-      concurrency: Concurrency.drop,
-    )
-    ..on(rematch, (matchId) async* {
+    ..on(challenge).drop((words) async* {
+      final me = session(ctx);
+      final opponent = words.trim();
+      if (me == null || opponent.isEmpty) {
+        return;
+      }
+      yield (_) => const Challenge(racking: true, refused: null);
+      try {
+        final created = await api(ctx).createMatch(
+          me.token,
+          opponent: opponent,
+          idempotencyKey: idempotencyKey(),
+        );
+        opponentTyped(ctx).clear();
+        matchNoticed(ctx, created.match);
+        openMatch(ctx, created.match.matchId);
+        yield (_) => Challenge.idle;
+      } on Object catch (error) {
+        yield (_) => Challenge(racking: false, refused: humanise(error));
+      }
+    })
+    ..on(rematch).drop((matchId) async* {
       final me = session(ctx);
       if (me == null) {
         return;
@@ -100,6 +90,6 @@ final challenging = Store<Challenge>.accum((ctx) {
       } on Object catch (error) {
         noticed(ctx, humanise(error));
       }
-    }, concurrency: Concurrency.drop);
+    });
   return Challenge.idle;
-}, debugLabel: "challenging");
+});

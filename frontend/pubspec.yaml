@@ -20,8 +20,8 @@ dependencies:
   web: ^1.1.1
   meta: ^1.17.0
   # State and composition.
-  caffeine: ^3.0.0
-  flutter_caffeine: ^3.0.0
+  caffeine: ^6.0.0
+  flutter_caffeine: ^6.0.0
   pure: ^1.0.0
   freezed_annotation: ^3.1.0
 

@@ -35,11 +35,11 @@ final api = Store<PoolApi>.accum((ctx) {
     base: Uri.parse(_config("pool-api", web.window.location.origin)),
     buildId: _config("pool-build", "1"),
   );
-  ctx.on(ctx.dispose, (_) async* {
+  ctx.on(ctx.dispose).parallel((_) async* {
     await client.close();
   });
   return client;
-}, debugLabel: "api");
+});
 
 /// Who you are, as far as the server is concerned.
 ///
@@ -57,7 +57,7 @@ sealed class Identity with _$Identity {
   const factory Identity.stranded(Object error) = Stranded;
 }
 
-const establishIdentity = Event<void>(debugLabel: "establishIdentity");
+final establishIdentity = Event<void>();
 
 /// How many times minting is attempted before the player is told. Four, at
 /// 400 ms doubling, is under three seconds of trying — long enough to outlast
@@ -68,49 +68,40 @@ const _mintAttempts = 4;
 const _storage = SessionStorage();
 
 final identity = Store<Identity>.accum((ctx) {
-  ctx.on(
-    establishIdentity,
-    (_) async* {
-      yield const Identity.minting();
-      final stored = _storage.load();
-      if (stored != null) {
-        yield Identity.known(stored);
+  ctx.on(establishIdentity).drop((_) async* {
+    yield (_) => const Identity.minting();
+    final stored = _storage.load();
+    if (stored != null) {
+      yield (_) => Identity.known(stored);
+      return;
+    }
+    // Minting is the one request with nothing behind it: it fails and there
+    // is no app, only a button. So a failure here is retried before it is
+    // believed. What sits between a phone and the server — a CDN deciding
+    // the request looks automated, a network changing mid-handshake — fails
+    // one request and not the next, and asking a player to tap "try again"
+    // is asking them to do a backoff by hand.
+    var wait = const Duration(milliseconds: 400);
+    for (var attempt = 1; ; attempt++) {
+      try {
+        final minted = await api(ctx).mint();
+        final session = Session(token: minted.token, publicId: minted.publicId);
+        _storage.save(session);
+        yield (_) => Identity.known(session);
         return;
-      }
-      // Minting is the one request with nothing behind it: it fails and there
-      // is no app, only a button. So a failure here is retried before it is
-      // believed. What sits between a phone and the server — a CDN deciding
-      // the request looks automated, a network changing mid-handshake — fails
-      // one request and not the next, and asking a player to tap "try again"
-      // is asking them to do a backoff by hand.
-      var wait = const Duration(milliseconds: 400);
-      for (var attempt = 1; ; attempt++) {
-        try {
-          final minted = await api(ctx).mint();
-          final session = Session(
-            token: minted.token,
-            publicId: minted.publicId,
-          );
-          _storage.save(session);
-          yield Identity.known(session);
+      } on Object catch (error) {
+        if (attempt >= _mintAttempts) {
+          yield (_) => Identity.stranded(error);
           return;
-        } on Object catch (error) {
-          if (attempt >= _mintAttempts) {
-            yield Identity.stranded(error);
-            return;
-          }
-          await Future<void>.delayed(wait);
-          wait *= 2;
         }
+        await Future<void>.delayed(wait);
+        wait *= 2;
       }
-    },
-    // One identity at a time: a second tap on "try again" while the first is
-    // still in flight would mint a second player.
-    concurrency: Concurrency.drop,
-  );
+    }
+  });
   establishIdentity(ctx);
   return const Identity.minting();
-}, debugLabel: "identity");
+});
 
 /// The credential, for the stores that talk to the server. Null until an
 /// identity exists, which is the only state in which no request can be made.
@@ -119,7 +110,6 @@ final session = identity.select(
     Known(:final session) => session,
     _ => null,
   },
-  debugLabel: "session",
 );
 
 /// Your three words. The only part of an identity a screen ever needs, which
@@ -129,7 +119,6 @@ final myWords = identity.select(
     Known(:final session) => session.publicId,
     _ => "",
   },
-  debugLabel: "myWords",
 );
 
 /// Where the app is.
@@ -147,23 +136,17 @@ sealed class Destination with _$Destination {
   const factory Destination.record() = AtRecord;
 }
 
-const openMatch = Event<String>(debugLabel: "openMatch");
-const openRecord = Event<void>(debugLabel: "openRecord");
-const goBack = Event<void>(debugLabel: "goBack");
+final openMatch = Event<String>();
+final openRecord = Event<void>();
+final goBack = Event<void>();
 
 final destination = Store<Destination>.accum((ctx) {
   ctx
-    ..on(openMatch, (matchId) async* {
-      yield Destination.table(matchId);
-    })
-    ..on(openRecord, (_) async* {
-      yield const Destination.record();
-    })
-    ..on(goBack, (_) async* {
-      yield const Destination.lobby();
-    });
+    ..on(openMatch).set(Destination.table)
+    ..on(openRecord).set((_) => const Destination.record())
+    ..on(goBack).set((_) => const Destination.lobby());
   return const Destination.lobby();
-}, debugLabel: "destination");
+});
 
 /// The server has refused this build.
 ///
@@ -171,14 +154,12 @@ final destination = Store<Destination>.accum((ctx) {
 /// misreading a changed message is worse than one that is told to update —
 /// which is the whole reason every request carries its build id. Retrying
 /// cannot help, so this is terminal until the page is reloaded.
-const outdated = Event<void>(debugLabel: "outdated");
+final outdated = Event<void>();
 
 final Store<bool> stale = Store.accum((ctx) {
-  ctx.on(outdated, (_) async* {
-    yield true;
-  });
+  ctx.on(outdated).set((_) => true);
   return false;
-}, debugLabel: "stale");
+});
 
 /// Whether a failure is the server saying this bundle is too old.
 bool isOutdated(Object error) =>
@@ -189,21 +170,16 @@ bool isOutdated(Object error) =>
 /// Something worth saying to the player, shown for a few seconds wherever
 /// they are. Anything that can fail silently is a bug waiting to be reported
 /// as "nothing happens".
-const noticed = Event<String>(debugLabel: "noticed");
+final noticed = Event<String>();
 
 final Store<String?> notice = Store.accum((ctx) {
-  ctx.on(
-    noticed,
-    (message) async* {
-      yield message;
-      await Future<void>.delayed(const Duration(seconds: 4));
-      yield null;
-    },
-    // A new thing to say replaces the old one and restarts its welcome.
-    concurrency: Concurrency.restart,
-  );
+  ctx.on(noticed).restart((message) async* {
+    yield (_) => message;
+    await Future<void>.delayed(const Duration(seconds: 4));
+    yield (_) => null;
+  });
   return null;
-}, debugLabel: "notice");
+});
 
 /// What to call somebody.
 ///
@@ -233,8 +209,7 @@ String idempotencyKey() => DateTime.now().microsecondsSinceEpoch.toString();
 /// Both mean the same thing: nothing was decided, so it is safe to ask again.
 bool isTransport(Object error) =>
     error is GrpcError &&
-    (error.code == StatusCode.unknown ||
-        error.code == StatusCode.unavailable);
+    (error.code == StatusCode.unknown || error.code == StatusCode.unavailable);
 
 /// Repeat [attempt] while it keeps failing for reasons that are not its own.
 ///

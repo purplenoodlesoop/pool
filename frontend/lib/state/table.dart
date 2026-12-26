@@ -25,19 +25,18 @@ part "table.freezed.dart";
 /// screen that forgot which match it was on halfway through would spend them
 /// showing a spinner.
 final Store<String> openMatchId = Store.accum((ctx) {
-  ctx.on(destination, (where) async* {
+  ctx.on(destination).parallel((where) async* {
     if (where is AtTable) {
-      yield where.matchId;
+      yield (_) => where.matchId;
     }
   });
   final where = destination(ctx);
   return where is AtTable ? where.matchId : "";
-}, debugLabel: "openMatchId");
+});
 
 /// The match as the server last described it.
 final Store<pb.MatchView?> openedMatch = Store.derive(
   (source) => live(source)[openMatchId(source)],
-  debugLabel: "openedMatch",
 );
 
 // ── Resources ───────────────────────────────────────────────────────────────
@@ -46,22 +45,20 @@ final Store<pb.MatchView?> openedMatch = Store.derive(
 /// first touch and held from then on.
 final Store<Synth?> synth = Store.accum((ctx) {
   ctx
-    ..on(wokeUp, (_) async* {
+    ..on(wokeUp).parallel((_) async* {
       if (ctx.current == null) {
-        yield Synth.start();
+        yield (_) => Synth.start();
       }
     })
-    ..on(shotEventsCrossed, (events) async* {
+    ..on(shotEventsCrossed).run((events) {
       final it = ctx.current;
       if (it != null) {
         events.forEach(it.play);
       }
     })
-    ..on(cueStruck, (power) async* {
-      ctx.current?.cueStrike(power);
-    });
+    ..on(cueStruck).run((power) => ctx.current?.cueStrike(power));
   return null;
-}, debugLabel: "synth");
+});
 
 /// The felt, and the loop that draws it.
 final Store<PoolGame> game = Store.accum((ctx) {
@@ -73,12 +70,12 @@ final Store<PoolGame> game = Store.accum((ctx) {
     onShotEvents: (events) => shotEventsCrossed(ctx, events),
     onShotFinished: () => shotSettled(ctx),
   );
-}, debugLabel: "game");
+});
 
 // ── Events ──────────────────────────────────────────────────────────────────
 
 /// The first touch anywhere on the table, which is what permits audio.
-const wokeUp = Event<void>(debugLabel: "wokeUp");
+final wokeUp = Event<void>();
 
 /// Pointer positions, in the screen space of the game widget. The table reads
 /// them, not the screen: turning a touch into an aim needs the projection and
@@ -92,16 +89,16 @@ const wokeUp = Event<void>(debugLabel: "wokeUp");
 /// on a phone used to buzz and then leave the cue somewhere nobody put it. On
 /// a felt that is aimed by dragging, every one of those is a way for the aim
 /// to end up somewhere the player did not choose.
-const dragBegan = Event<Touch>(debugLabel: "dragBegan");
-const dragged = Event<Touch>(debugLabel: "dragged");
+final dragBegan = Event<Touch>();
+final dragged = Event<Touch>();
 
 /// The finger left the felt — or the gesture was taken away, which as far as
 /// the cue is concerned is the same thing.
-const dragEnded = Event<int>(debugLabel: "dragEnded");
+final dragEnded = Event<int>();
 
-const poweredTo = Event<double>(debugLabel: "poweredTo");
-const spunTo = Event<Offset>(debugLabel: "spunTo");
-const pocketCalled = Event<int?>(debugLabel: "pocketCalled");
+final poweredTo = Event<double>();
+final spunTo = Event<Offset>();
+final pocketCalled = Event<int?>();
 
 /// Take the shot the player is looking at.
 ///
@@ -111,20 +108,18 @@ const pocketCalled = Event<int?>(debugLabel: "pocketCalled");
 /// never, except by coincidence, the one that was on screen under the player's
 /// thumb. The widget that was tapped is the only thing that knows what was
 /// drawn, so it says so, and every reader gets the same answer.
-const shootRequested = Event<Cue>(debugLabel: "shootRequested");
+final shootRequested = Event<Cue>();
 
 /// The server has answered; whatever the answer, this shot is over.
-const shotSent = Event<void>(debugLabel: "shotSent");
+final shotSent = Event<void>();
 
 /// The balls have stopped.
-const shotSettled = Event<void>(debugLabel: "shotSettled");
+final shotSettled = Event<void>();
 
 /// Contacts crossed in a frame of playback, for the synthesiser.
-const shotEventsCrossed = Event<List<pb.Event>>(
-  debugLabel: "shotEventsCrossed",
-);
+final shotEventsCrossed = Event<List<pb.Event>>();
 
-const cueStruck = Event<double>(debugLabel: "cueStruck");
+final cueStruck = Event<double>();
 
 // ── Lining up ───────────────────────────────────────────────────────────────
 
@@ -163,17 +158,19 @@ sealed class Grip with _$Grip {
 /// deliberate, since a sideways drag near the edge of the screen is also how
 /// Android is told to go back. The shot that follows goes straight up, and
 /// nothing on screen ever said the aim had gone.
-const aimTaken = Event<({String matchId, Aim aim})>(debugLabel: "aimTaken");
+final aimTaken = Event<({String matchId, Aim aim})>();
 
 final Store<Map<String, Aim>> rememberedAims = Store.accum((ctx) {
-  ctx.on(aimTaken, (it) async* {
-    yield Map<String, Aim>.unmodifiable(<String, Aim>{
-      ...ctx.current,
-      it.matchId: it.aim,
-    });
-  });
+  ctx
+      .on(aimTaken)
+      .set(
+        (it) => Map<String, Aim>.unmodifiable(<String, Aim>{
+          ...ctx.current,
+          it.matchId: it.aim,
+        }),
+      );
   return const <String, Aim>{};
-}, debugLabel: "rememberedAims");
+});
 
 /// How the player is addressing the ball.
 @freezed
@@ -240,7 +237,7 @@ const _presenceEvery = Duration(milliseconds: 100);
 const _settleGrace = Duration(seconds: 2);
 
 final Store<Cue> cue = Store.accum((ctx) {
-  Stream<Cue> publish(Object _) async* {
+  Stream<Edit<Cue>> publish(Object _) async* {
     final me = session(ctx);
     final match = openedMatch(ctx);
     if (me == null || match == null || !playable(ctx)) {
@@ -279,7 +276,7 @@ final Store<Cue> cue = Store.accum((ctx) {
   }
 
   ctx
-    ..on(dragBegan, (touch) async* {
+    ..on(dragBegan).parallel((touch) async* {
       // The newest touch takes the cue, whatever was holding it before.
       //
       // It used to be the opposite — first come, first served until they let
@@ -296,19 +293,17 @@ final Store<Cue> cue = Store.accum((ctx) {
       }
       final grabbing =
           canPlace(ctx) &&
-          (spot.world - spot.pivot).distance <
-              TableGeometry.ballDiameter * 1.8;
+          (spot.world - spot.pivot).distance < TableGeometry.ballDiameter * 1.8;
       if (grabbing) {
-        yield ctx.current
+        yield (now) => now
             .holding(Grip.ball(pointer: touch.pointer))
             .placedAt(_onTable(spot.world, shownMatch(ctx)!));
         return;
       }
-      yield ctx.current.holding(
-        Grip.swing(pointer: touch.pointer, last: spot.world),
-      );
+      yield (now) =>
+          now.holding(Grip.swing(pointer: touch.pointer, last: spot.world));
     })
-    ..on(dragged, (touch) async* {
+    ..on(dragged).parallel((touch) async* {
       final grip = ctx.current.grip;
       if (grip is NoGrip || _pointerOf(grip) != touch.pointer) {
         return;
@@ -324,40 +319,36 @@ final Store<Cue> cue = Store.accum((ctx) {
         final Swinging swing => _swung(ctx.current, swing, spot),
         NoGrip() => ctx.current,
       };
-      yield next;
+      yield (_) => next;
       _remember(ctx, next);
     })
-    ..on(dragEnded, (pointer) async* {
+    ..on(dragEnded).parallel((pointer) async* {
       final grip = ctx.current.grip;
       if (grip is NoGrip || _pointerOf(grip) != pointer) {
         return;
       }
       final next = ctx.current.released;
-      yield next;
+      yield (_) => next;
       _remember(ctx, next);
     })
-    ..on(dragBegan, publish, concurrency: Concurrency.drop)
-    ..on(dragged, publish, concurrency: Concurrency.drop)
-    ..on(poweredTo, (power) async* {
+    ..on(dragBegan).drop(publish)
+    ..on(dragged).drop(publish)
+    ..on(poweredTo).parallel((power) async* {
       final next = ctx.current.poweredTo(power);
-      yield next;
+      yield (_) => next;
       _remember(ctx, next);
     })
-    ..on(spunTo, (spin) async* {
+    ..on(spunTo).parallel((spin) async* {
       final next = ctx.current.spunTo(spin);
-      yield next;
+      yield (_) => next;
       _remember(ctx, next);
     })
-    ..on(pocketCalled, (pocket) async* {
-      yield ctx.current.calling(pocket);
-    })
-    ..on(shotSent, (_) async* {
-      yield ctx.current.struck;
-    });
+    ..on(pocketCalled).set((pocket) => ctx.current.calling(pocket))
+    ..on(shotSent).set((_) => ctx.current.struck);
   return Cue.down.copyWith(
     aim: rememberedAims(ctx)[openMatchId(ctx)] ?? const Aim(),
   );
-}, debugLabel: "cue");
+});
 
 /// Put the aim somewhere it will still be if this table is closed and opened
 /// again, which on a phone can happen without the player meaning it.
@@ -438,73 +429,68 @@ abstract class Shot with _$Shot {
 
 final Store<Shot> shot = Store.accum((ctx) {
   ctx
-    ..on(
-      shootRequested,
-      (lined) async* {
-        final me = session(ctx);
-        final match = openedMatch(ctx);
-        if (me == null || match == null) {
-          return;
-        }
-        final client = api(ctx);
-        yield ctx.current.away;
-        cueStruck(ctx, lined.aim.power);
-        // The key names the shot, not the moment of asking: this match, at
-        // this point in it. Two requests for the same shot therefore carry the
-        // same key however they came about — a retry over a flaky connection,
-        // or two senders answering the same tap — and the server serves the
-        // first and hands the second what it already did. It is not possible
-        // for one tap to become two shots.
-        final stamp = "${match.matchId}-${match.shotCount}";
-        try {
-          final held = lined.placing;
-          if (held != null) {
-            await insisting(
-              () => client.placeCueBall(
-                me.token,
-                matchId: match.matchId,
-                position: pb.Vec2(x: held.dx, y: held.dy),
-                // Where, as well as when: putting the ball somewhere else is
-                // a different request, or a second attempt after a failed
-                // shot would be handed back the first placement and the ball
-                // would stay where the player had just moved it from.
-                idempotencyKey:
-                    "$stamp-place-"
-                    "${held.dx.toStringAsFixed(4)},"
-                    "${held.dy.toStringAsFixed(4)}",
-              ),
-            );
-          }
-          final outcome = await insisting(
-            () => client.takeShot(
+    ..on(shootRequested).drop((lined) async* {
+      final me = session(ctx);
+      final match = openedMatch(ctx);
+      if (me == null || match == null) {
+        return;
+      }
+      final client = api(ctx);
+      yield (now) => now.away;
+      cueStruck(ctx, lined.aim.power);
+      // The key names the shot, not the moment of asking: this match, at
+      // this point in it. Two requests for the same shot therefore carry the
+      // same key however they came about — a retry over a flaky connection,
+      // or two senders answering the same tap — and the server serves the
+      // first and hands the second what it already did. It is not possible
+      // for one tap to become two shots.
+      final stamp = "${match.matchId}-${match.shotCount}";
+      try {
+        final held = lined.placing;
+        if (held != null) {
+          await insisting(
+            () => client.placeCueBall(
               me.token,
               matchId: match.matchId,
-              shot: pb.Shot(
-                angle: lined.aim.angle,
-                power: lined.aim.power,
-                spin: pb.Vec2(x: lined.aim.spin.dx, y: lined.aim.spin.dy),
-                calledPocket: lined.called,
-              ),
-              idempotencyKey: "$stamp-shot",
+              position: pb.Vec2(x: held.dx, y: held.dy),
+              // Where, as well as when: putting the ball somewhere else is
+              // a different request, or a second attempt after a failed
+              // shot would be handed back the first placement and the ball
+              // would stay where the player had just moved it from.
+              idempotencyKey:
+                  "$stamp-place-"
+                  "${held.dx.toStringAsFixed(4)},"
+                  "${held.dy.toStringAsFixed(4)}",
             ),
           );
-          // A break that fails to drive four balls to a cushion is re-racked.
-          // The table simply resets, which is indistinguishable from a glitch
-          // unless somebody says so.
-          if (match.phase == pb.MatchPhase.MATCH_PHASE_BREAK &&
-              outcome.after.phase == pb.MatchPhase.MATCH_PHASE_BREAK) {
-            noticed(ctx, "illegal break — four balls must reach a cushion");
-          }
-        } on Object catch (error) {
-          noticed(ctx, humanise(error));
         }
-        shotSent(ctx);
-        yield ctx.current.arrived;
-      },
-      // The shot is already gone; a second tap must not send another.
-      concurrency: Concurrency.drop,
-    )
-    ..on(shotArrived, (arrived) async* {
+        final outcome = await insisting(
+          () => client.takeShot(
+            me.token,
+            matchId: match.matchId,
+            shot: pb.Shot(
+              angle: lined.aim.angle,
+              power: lined.aim.power,
+              spin: pb.Vec2(x: lined.aim.spin.dx, y: lined.aim.spin.dy),
+              calledPocket: lined.called,
+            ),
+            idempotencyKey: "$stamp-shot",
+          ),
+        );
+        // A break that fails to drive four balls to a cushion is re-racked.
+        // The table simply resets, which is indistinguishable from a glitch
+        // unless somebody says so.
+        if (match.phase == pb.MatchPhase.MATCH_PHASE_BREAK &&
+            outcome.after.phase == pb.MatchPhase.MATCH_PHASE_BREAK) {
+          noticed(ctx, "illegal break — four balls must reach a cushion");
+        }
+      } on Object catch (error) {
+        noticed(ctx, humanise(error));
+      }
+      shotSent(ctx);
+      yield (now) => now.arrived;
+    })
+    ..on(shotArrived).parallel((arrived) async* {
       if (arrived.shot.matchId != openMatchId(ctx)) {
         return;
       }
@@ -512,7 +498,7 @@ final Store<Shot> shot = Store.accum((ctx) {
       // Freeze only if there is something to watch, so a shot with nothing in
       // it cannot leave the screen holding a state that never lifts.
       if (felt.isAnimating) {
-        yield ctx.current.holding(arrived.before);
+        yield (now) => now.holding(arrived.before);
       }
     })
     // The felt says when a shot is done, and it is right whenever it is being
@@ -521,33 +507,27 @@ final Store<Shot> shot = Store.accum((ctx) {
     // reports itself as rolling, refuses every drag, and sends the next shot
     // out at whatever angle the cue was last left at. One stuck animation
     // should cost a few seconds of watching, not the match.
-    ..on(
-      shotArrived,
-      (arrived) async* {
-        if (arrived.shot.matchId != openMatchId(ctx)) {
-          return;
-        }
-        await Future<void>.delayed(
-          Duration(
-            milliseconds:
-                (arrived.shot.result.duration * 1000).round() +
-                _settleGrace.inMilliseconds,
-          ),
-        );
-        shotSettled(ctx);
-      },
-      concurrency: Concurrency.restart,
-    )
-    ..on(shotSettled, (_) async* {
-      yield ctx.current.holding(null);
+    ..on(shotArrived).restart((arrived) async* {
+      if (arrived.shot.matchId != openMatchId(ctx)) {
+        return;
+      }
+      await Future<void>.delayed(
+        Duration(
+          milliseconds:
+              (arrived.shot.result.duration * 1000).round() +
+              _settleGrace.inMilliseconds,
+        ),
+      );
+      shotSettled(ctx);
     })
-    ..on(presenceObserved, (seen) async* {
+    ..on(shotSettled).set((_) => ctx.current.holding(null))
+    ..on(presenceObserved).run((seen) {
       if (seen.matchId == openMatchId(ctx)) {
         game(ctx).presence = seen;
       }
     });
   return Shot.none;
-}, debugLabel: "shot");
+});
 
 // ── What the screen renders ─────────────────────────────────────────────────
 
@@ -555,23 +535,19 @@ final Store<Shot> shot = Store.accum((ctx) {
 /// balls have stopped.
 final Store<pb.MatchView?> shownMatch = Store.derive(
   (source) => shot(source).frozen ?? openedMatch(source),
-  debugLabel: "shownMatch",
 );
 
 /// A shot is playing out.
 final Store<bool> rolling = Store.derive(
   (source) => shot(source).frozen != null,
-  debugLabel: "rolling",
 );
 
 final Store<bool> yourShot = Store.derive(
   (source) => shownMatch(source)?.turn == myWords(source),
-  debugLabel: "yourShot",
 );
 
 final Store<bool> finished = Store.derive(
   (source) => shownMatch(source)?.phase == pb.MatchPhase.MATCH_PHASE_FINISHED,
-  debugLabel: "finished",
 );
 
 /// Whether the table takes input at all.
@@ -581,12 +557,10 @@ final Store<bool> playable = Store.derive(
       yourShot(source) &&
       !finished(source) &&
       !rolling(source),
-  debugLabel: "playable",
 );
 
 final Store<bool> canPlace = Store.derive(
   (source) => playable(source) && (shownMatch(source)?.ballInHand ?? false),
-  debugLabel: "canPlace",
 );
 
 /// The eight is the only called shot, and only once a player's group is
@@ -608,4 +582,4 @@ final Store<bool> eightIsTarget = Store.derive((source) {
     }
   }
   return true;
-}, debugLabel: "eightIsTarget");
+});

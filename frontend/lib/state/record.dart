@@ -21,21 +21,22 @@ sealed class Figures with _$Figures {
   const factory Figures.uncounted() = Uncounted;
 }
 
-const countRecord = Event<void>(debugLabel: "countRecord");
+final countRecord = Event<void>();
 
 final record = Store<Figures>.accum((ctx) {
-  ctx.on(countRecord, (_) async* {
+  ctx.on(countRecord).restart((_) async* {
     final me = session(ctx);
     if (me == null) {
       return;
     }
-    yield const Figures.counting();
+    yield (_) => const Figures.counting();
     try {
-      yield Figures.counted(await api(ctx).stats(me.token));
+      final awaited = await api(ctx).stats(me.token);
+      yield (_) => Figures.counted(awaited);
     } on Object catch (_) {
-      yield const Figures.uncounted();
+      yield (_) => const Figures.uncounted();
     }
-  }, concurrency: Concurrency.restart);
+  });
   countRecord(ctx);
   return const Figures.counting();
-}, debugLabel: "record");
+});

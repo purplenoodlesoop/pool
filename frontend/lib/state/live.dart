@@ -58,9 +58,8 @@ abstract class Live with _$Live {
   Live withFriends(Iterable<lobby.Friend> all) =>
       copyWith(friends: List<lobby.Friend>.unmodifiable(all));
 
-  Live withoutFriend(String publicId) => withFriends(
-    this.friends.where((f) => f.publicId != publicId),
-  );
+  Live withoutFriend(String publicId) =>
+      withFriends(this.friends.where((f) => f.publicId != publicId));
 
   // Freezed puts the fields on the generated mixin rather than in this class,
   // so an unqualified `matches` here resolves to the store of that name below
@@ -105,15 +104,15 @@ abstract class ShotArrived with _$ShotArrived {
   }) = _ShotArrived;
 }
 
-const shotArrived = Event<ShotArrived>(debugLabel: "shotArrived");
+final shotArrived = Event<ShotArrived>();
 
 /// The opponent moving their cue. Lossy and cosmetic.
-const presenceObserved = Event<play.Presence>(debugLabel: "presenceObserved");
+final presenceObserved = Event<play.Presence>();
 
 /// A match learned about other than through the subscription — the one you
 /// just started. The subscription will say the same thing a moment later; this
 /// is only so that the table can be opened without waiting for it.
-const matchNoticed = Event<pb.MatchView>(debugLabel: "matchNoticed");
+final matchNoticed = Event<pb.MatchView>();
 
 /// Taking a match off the list. A withdrawal before anybody has shot, a
 /// resignation after — the server decides which is available and says so in
@@ -121,62 +120,48 @@ const matchNoticed = Event<pb.MatchView>(debugLabel: "matchNoticed");
 /// tile asks first.
 /// Choose what everybody else calls you. Display only — nobody is found by
 /// it, so it is neither unique nor a credential.
-const nicknameChosen = Event<String>(debugLabel: "nicknameChosen");
+final nicknameChosen = Event<String>();
 
-const askToRemove = Event<String>(debugLabel: "askToRemove");
-const keepMatch = Event<void>(debugLabel: "keepMatch");
-const removeMatch = Event<String>(debugLabel: "removeMatch");
+final askToRemove = Event<String>();
+final keepMatch = Event<void>();
+final removeMatch = Event<String>();
 
 /// Taking somebody off the friends list.
 ///
 /// Asked about first, for the same reason a match is: three words are how
 /// anybody is reached, and a nickname hides them. Forgetting somebody you
 /// cannot name again is not undoable by typing.
-const askToForget = Event<String>(debugLabel: "askToForget");
-const keepFriend = Event<void>(debugLabel: "keepFriend");
-const forgetFriend = Event<String>(debugLabel: "forgetFriend");
+final askToForget = Event<String>();
+final keepFriend = Event<void>();
+final forgetFriend = Event<String>();
 
 /// Whose removal from the friends list is being confirmed, if anybody's.
 final forgetting = Store<String?>.accum((ctx) {
   ctx
-    ..on(askToForget, (publicId) async* {
-      yield publicId;
-    })
-    ..on(keepFriend, (_) async* {
-      yield null;
-    })
-    ..on(forgetFriend, (_) async* {
-      yield null;
-    });
+    ..on(askToForget).set((publicId) => publicId)
+    ..on(keepFriend).set((_) => null)
+    ..on(forgetFriend).set((_) => null);
   return null;
-}, debugLabel: "forgetting");
+});
 
 /// The match whose removal is being confirmed, if any.
 final confirming = Store<String?>.accum((ctx) {
   ctx
-    ..on(askToRemove, (matchId) async* {
-      yield matchId;
-    })
-    ..on(keepMatch, (_) async* {
-      yield null;
-    })
-    ..on(removeMatch, (_) async* {
-      yield null;
-    });
+    ..on(askToRemove).set((matchId) => matchId)
+    ..on(keepMatch).set((_) => null)
+    ..on(removeMatch).set((_) => null);
   return null;
-}, debugLabel: "confirming");
+});
 
-const _dial = Event<void>(debugLabel: "dial");
-const _redial = Event<void>(debugLabel: "redial");
+final _dial = Event<void>(debugLabel: "dial");
+final _redial = Event<void>(debugLabel: "redial");
 
 const _retry = Duration(seconds: 3);
 
 final live = Store<Live>.accum((ctx) {
   ctx
-    ..on(matchNoticed, (view) async* {
-      yield ctx.current.withMatch(view);
-    })
-    ..on(nicknameChosen, (name) async* {
+    ..on(matchNoticed).set((view) => ctx.current.withMatch(view))
+    ..on(nicknameChosen).parallel((name) async* {
       final me = session(ctx);
       if (me == null) {
         return;
@@ -185,12 +170,12 @@ final live = Store<Live>.accum((ctx) {
         // The server trims it and hands back what it stored, so what is shown
         // here is what everyone else will see rather than what was typed.
         final stored = await api(ctx).setNickname(me.token, name);
-        yield ctx.current.copyWith(nickname: stored.nickname);
+        yield (now) => now.copyWith(nickname: stored.nickname);
       } on Object catch (error) {
         noticed(ctx, humanise(error));
       }
     })
-    ..on(forgetFriend, (publicId) async* {
+    ..on(forgetFriend).parallel((publicId) async* {
       final me = session(ctx);
       if (me == null) {
         return;
@@ -200,12 +185,12 @@ final live = Store<Live>.accum((ctx) {
       // the next time the app started.
       try {
         await api(ctx).removeFriend(me.token, publicId);
-        yield ctx.current.withoutFriend(publicId);
+        yield (now) => now.withoutFriend(publicId);
       } on Object catch (error) {
         noticed(ctx, humanise(error));
       }
     })
-    ..on(removeMatch, (matchId) async* {
+    ..on(removeMatch).parallel((matchId) async* {
       final me = session(ctx);
       final match = ctx.current[matchId];
       if (me == null || match == null) {
@@ -219,113 +204,97 @@ final live = Store<Live>.accum((ctx) {
         // there as though nothing had happened.
         if (match.dismissable) {
           await client.dismissMatch(me.token, matchId);
-          yield ctx.current.without(matchId);
+          yield (now) => now.without(matchId);
         } else {
           final over = await client.resign(me.token, matchId);
-          yield ctx.current.withMatch(over.after);
+          yield (now) => now.withMatch(over.after);
         }
       } on Object catch (error) {
         noticed(ctx, humanise(error));
       }
     })
-    ..on(
-      _redial,
-      (_) async* {
-        await Future<void>.delayed(_retry);
-        _dial(ctx);
-      },
-      // One retry pending at a time, however many ways a connection can fail.
-      concurrency: Concurrency.drop,
-    )
-    ..on(
-      _dial,
-      (_) async* {
-        final me = session(ctx);
-        if (me == null) {
+    ..on(_redial).drop((_) async* {
+      await Future<void>.delayed(_retry);
+      _dial(ctx);
+    })
+    ..on(_dial).restart((_) async* {
+      final me = session(ctx);
+      if (me == null) {
+        return;
+      }
+      final client = api(ctx);
+      try {
+        await for (final event in client.subscribe(me.token)) {
+          switch (event.whichEvent()) {
+            case play.SubscribeResponse_Event.matchUpdated:
+              final view = event.matchUpdated;
+              final stranger = ctx.current[view.matchId] == null;
+              yield (now) => now.withMatch(view);
+              // Being challenged is how you learn that somebody exists, and
+              // friendship is mutual — but the list is fetched rather than
+              // pushed, so a new opponent would otherwise not appear until
+              // the next launch.
+              if (stranger) {
+                final refreshed = await client.listFriends(me.token);
+                yield (now) => now.withFriends(refreshed.friends);
+              }
+            case play.SubscribeResponse_Event.shotPlayed:
+              final played = event.shotPlayed;
+              shotArrived(
+                ctx,
+                ShotArrived(shot: played, before: ctx.current[played.matchId]),
+              );
+              yield (now) => now.withMatch(played.after);
+            case play.SubscribeResponse_Event.presence:
+              presenceObserved(ctx, event.presence);
+            case play.SubscribeResponse_Event.ready:
+              yield (now) => now.up;
+              // What the subscription does not carry: the friends list,
+              // this player's own name, and matches already finished.
+              //
+              // Fetched here rather than before subscribing, so that being
+              // connected depends on the connection and on nothing else —
+              // three round trips in front of it is three round trips of
+              // looking offline. Awaiting inside the loop pauses the stream,
+              // so whatever arrives meanwhile is applied after this and wins,
+              // which is the order that keeps the newer state.
+              final me2 = await client.whoami(me.token);
+              final people = await client.listFriends(me.token);
+              final all = await client.listMatches(
+                me.token,
+                includeFinished: true,
+              );
+              yield (now) => now
+                  .copyWith(nickname: me2.nickname)
+                  .withFriends(people.friends)
+                  .withMatches(all.matches);
+            case play.SubscribeResponse_Event.notSet:
+              // A keepalive, so intermediaries do not reap a connection
+              // waiting on the opponent's next move.
+              break;
+          }
+        }
+      } on Object catch (error) {
+        // Refusing this build is the one failure that retrying cannot fix.
+        if (isOutdated(error)) {
+          outdated(ctx);
+          yield (now) => now.down;
           return;
         }
-        final client = api(ctx);
-        try {
-          await for (final event in client.subscribe(me.token)) {
-            switch (event.whichEvent()) {
-              case play.SubscribeResponse_Event.matchUpdated:
-                final view = event.matchUpdated;
-                final stranger = ctx.current[view.matchId] == null;
-                yield ctx.current.withMatch(view);
-                // Being challenged is how you learn that somebody exists, and
-                // friendship is mutual — but the list is fetched rather than
-                // pushed, so a new opponent would otherwise not appear until
-                // the next launch.
-                if (stranger) {
-                  final refreshed = await client.listFriends(me.token);
-                  yield ctx.current.withFriends(refreshed.friends);
-                }
-              case play.SubscribeResponse_Event.shotPlayed:
-                final played = event.shotPlayed;
-                shotArrived(
-                  ctx,
-                  ShotArrived(
-                    shot: played,
-                    before: ctx.current[played.matchId],
-                  ),
-                );
-                yield ctx.current.withMatch(played.after);
-              case play.SubscribeResponse_Event.presence:
-                presenceObserved(ctx, event.presence);
-              case play.SubscribeResponse_Event.ready:
-                yield ctx.current.up;
-                // What the subscription does not carry: the friends list,
-                // this player's own name, and matches already finished.
-                //
-                // Fetched here rather than before subscribing, so that being
-                // connected depends on the connection and on nothing else —
-                // three round trips in front of it is three round trips of
-                // looking offline. Awaiting inside the loop pauses the stream,
-                // so whatever arrives meanwhile is applied after this and wins,
-                // which is the order that keeps the newer state.
-                final me2 = await client.whoami(me.token);
-                final people = await client.listFriends(me.token);
-                final all = await client.listMatches(
-                  me.token,
-                  includeFinished: true,
-                );
-                yield ctx.current
-                    .copyWith(nickname: me2.nickname)
-                    .withFriends(people.friends)
-                    .withMatches(all.matches);
-              case play.SubscribeResponse_Event.notSet:
-                // A keepalive, so intermediaries do not reap a connection
-                // waiting on the opponent's next move.
-                break;
-            }
-          }
-        } on Object catch (error) {
-          // Refusing this build is the one failure that retrying cannot fix.
-          if (isOutdated(error)) {
-            outdated(ctx);
-            yield ctx.current.down;
-            return;
-          }
-          // Every other failure is the same failure: the stream is gone.
-          // Re-subscribing replays current state, so there is nothing to
-          // reconcile and no missed-event window to worry about.
-        }
-        yield ctx.current.down;
-        _redial(ctx);
-      },
-      // One connection at a time. Re-dialling replaces the one in flight, and
-      // the scope cancels it outright when the identity goes away.
-      concurrency: Concurrency.restart,
-    )
+        // Every other failure is the same failure: the stream is gone.
+        // Re-subscribing replays current state, so there is nothing to
+        // reconcile and no missed-event window to worry about.
+      }
+      yield (now) => now.down;
+      _redial(ctx);
+    })
     // A new identity is a new everything.
-    ..on(session, (_) async* {
-      _dial(ctx);
-    });
+    ..on(session).run((_) => _dial(ctx));
   _dial(ctx);
   return Live.dark;
-}, debugLabel: "live");
+});
 
-final matches = live.select((it) => it.matches, debugLabel: "matches");
+final matches = live.select((it) => it.matches);
 
 /// How many matches are waiting on this player, per opponent.
 ///
@@ -336,20 +305,18 @@ final matches = live.select((it) => it.matches, debugLabel: "matches");
 /// count taken from the list the player is looking at cannot disagree with it.
 final Store<Map<String, int>> awaiting = Store.derive(
   (source) => tallyAwaiting(matches(source), myWords(source)),
-  debugLabel: "awaiting",
 );
 
 /// This player's nickname, and the name to show for them anywhere.
-final myNickname = live.select((it) => it.nickname, debugLabel: "myNickname");
+final myNickname = live.select((it) => it.nickname);
 
 final myName = Store<String>.derive(
   (source) => nameOf(publicId: myWords(source), nickname: myNickname(source)),
-  debugLabel: "myName",
 );
 
-final friends = live.select((it) => it.friends, debugLabel: "friends");
+final friends = live.select((it) => it.friends);
 
-final online = live.select((it) => it.online, debugLabel: "online");
+final online = live.select((it) => it.online);
 
 /// Matches still being played, most recently touched first.
 final playing = Store<List<pb.MatchView>>.derive(
@@ -360,7 +327,6 @@ final playing = Store<List<pb.MatchView>>.derive(
             m.phase != pb.MatchPhase.MATCH_PHASE_DISMISSED,
       )
       .pipe(List<pb.MatchView>.unmodifiable),
-  debugLabel: "playing",
 );
 
 /// Matches waiting on this player. The count the lobby leads with, because it
@@ -370,11 +336,11 @@ final yourTurn = Store<List<pb.MatchView>>.derive((source) {
   return playing(
     source,
   ).where((m) => m.turn == me).pipe(List<pb.MatchView>.unmodifiable);
-}, debugLabel: "yourTurn");
+});
 
 final theirTurn = Store<List<pb.MatchView>>.derive((source) {
   final me = myWords(source);
   return playing(
     source,
   ).where((m) => m.turn != me).pipe(List<pb.MatchView>.unmodifiable);
-}, debugLabel: "theirTurn");
+});
