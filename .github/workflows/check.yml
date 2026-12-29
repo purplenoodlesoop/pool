@@ -28,7 +28,7 @@ jobs:
           restore-keys: built-
       - run: |
           if [ -d ~/built ]; then
-            sudo nix copy --all --no-check-sigs --from "file://$HOME/built" || true
+            sudo "$(command -v nix)" copy --all --no-check-sigs --from "file://$HOME/built"
           fi
       - run: nix flake check --print-build-logs
       - run: |
@@ -55,7 +55,7 @@ jobs:
           path: ~/built
           key: built-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: built-
-      - run: sudo nix copy --all --no-check-sigs --from "file://$HOME/built"
+      - run: sudo "$(command -v nix)" copy --all --no-check-sigs --from "file://$HOME/built"
       - run: nix run .#deploy-web
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
